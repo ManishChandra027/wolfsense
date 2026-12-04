@@ -12,7 +12,7 @@ Start with a reliable view of whether applications are up and how they respond. 
 
 ## Planned V1 features
 
-- Account registration, sign-in, sign-out, and account settings
+- Sign-in, sign-out, and account settings
 - Monitor creation, editing, pausing, resuming, and deletion
 - Secure manual and scheduled health checks
 - Dashboard statistics, response-time and uptime charts, and filterable check history
@@ -22,11 +22,11 @@ Start with a reliable view of whether applications are up and how they respond. 
 | Area | V1 technologies |
 | --- | --- |
 | Language | JavaScript with ES Modules |
-| Client | React, Vite, Tailwind CSS, React Router, Redux Toolkit, React Hook Form, Axios |
+| Client | React with ES Modules, Vite, Tailwind CSS v4, React Router DOM, Redux Toolkit, React Redux, React Hook Form, Axios |
 | UI | Recharts, Lucide React, Sonner |
-| Server | Node.js, Express.js, dotenv, Zod, Pino, node-cron |
+| Server | Node.js, Express.js, dotenv, Zod, Pino, express-rate-limit, node-cron |
 | Data | PostgreSQL, pg (node-postgres), raw parameterized SQL, node-pg-migrate |
-| Authentication | JWT in secure HTTP-only cookies, bcrypt for password hashing |
+| Authentication | Argon2id for password hashing, JWT in secure HTTP-only cookies planned |
 | Testing | Vitest, Supertest |
 
 Later versions plan to introduce Redis, BullMQ, Socket.IO, Docker, Docker Compose, Nginx, AWS, GitHub Actions, Prometheus, Grafana, OpenTelemetry, and an LLM API.
@@ -47,7 +47,7 @@ Later versions plan to introduce Redis, BullMQ, Socket.IO, Docker, Docker Compos
 
 ## Development status
 
-WolfSense is in V1 development. The Express backend includes HTTP liveness, PostgreSQL readiness, and graceful shutdown. The database integration has been verified locally, and the migration workflow has been verified against a disposable PostgreSQL database.
+WolfSense is in V1 development. The Express backend includes user registration, HTTP liveness, PostgreSQL readiness, and graceful shutdown.
 
 ## Set up PostgreSQL on Windows
 
@@ -155,6 +155,39 @@ Malformed JSON returns HTTP 400 with `INVALID_JSON`, bodies above the 100 KB lim
 Pino writes JSON logs to standard output. HTTP logs use `info` for successful responses, `warn` for client errors and ordinary disconnects, and `error` for server failures. Each completion record includes the request ID, method, declared route pattern when available, HTTP status if sent, and duration. Raw URLs, query strings, bodies, headers, and database errors are excluded. Redaction covers common credential fields if they are accidentally included in structured data.
 
 Throw `ApiError` for expected failures with a stable code and a safe public message. Include validation details only when a client can act on them and they contain no secrets. Let unexpected failures reach the centralized handler. Express 5 also forwards rejected route promises.
+
+## User registration
+
+Apply the users migrations with `npm run migrate:up` from `server/`. Start the backend, then send a JSON request from PowerShell:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/v1/auth/register `
+  -ContentType 'application/json' `
+  -Body (@{ fullName = 'Example User'; email = 'user@example.com'; password = 'example-secure-password' } | ConvertTo-Json)
+```
+
+Success returns HTTP 201 and the public user fields:
+
+```json
+{
+  "success": true,
+  "message": "Account created successfully.",
+  "data": {
+    "user": {
+      "id": "a5ec5cc0-11d2-4d71-b05f-70cedc77d159",
+      "fullName": "Example User",
+      "email": "user@example.com",
+      "isEmailVerified": false
+    }
+  }
+}
+```
+
+Names are trimmed and must contain 2–80 characters. Emails are trimmed and lowercased, then validated up to 254 characters. Passwords must contain 15–128 Unicode characters and are hashed as supplied, including spaces. Unexpected fields return HTTP 400 with `VALIDATION_ERROR`. Validation details identify fields without echoing submitted values or unexpected keys. A duplicate email returns HTTP 409 with `EMAIL_ALREADY_REGISTERED`, including when requests overlap. Errors follow the existing request ID and error response conventions.
+
+Registration stores salted Argon2id hashes with 19 MiB of memory, two passes, and one lane. New accounts start with a null verification timestamp. Completion logs contain request metadata and omit submitted credentials. The duplicate-email response reveals that an email is registered.
+
+Registration is limited to 120 requests per minute per process, 10 per 15 minutes per direct IPv4 peer or IPv6 /56 subnet, and 5 per 15 minutes per normalized email. A blocked request returns HTTP 429 with `RATE_LIMITED` and a `Retry-After` header. The app uses the socket address and ignores forwarded IP headers. Limits are stored in memory and reset on restart. Use shared rate-limit storage before horizontal scaling. Configure an explicit trusted-proxy policy before relying on client IPs behind a proxy.
 
 ## Database troubleshooting
 

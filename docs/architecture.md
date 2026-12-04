@@ -41,15 +41,41 @@ Backend validation applies at the request boundary, and operations on monitors a
 
 The request logger records one terminal event per request. The shared Pino logger adds the WolfSense context and uses the validated `LOG_LEVEL`. The request ID correlates logs with error responses. HTTP records use route patterns, leave the path field null before a route is matched, and omit request payloads and credential-bearing data. Lifecycle logs use explicit event fields and safe messages. Credential redaction backs up selective logging.
 
-## Proposed database entities
+## User registration
+
+The route applies global and direct-peer rate limits, then validates the JSON body with reusable Zod middleware. A normalized-email limit runs after validation. The controller passes validated data to the service. The shared password utility hashes with Argon2id using 19 MiB of memory, two passes, and one lane. The users repository inserts the trimmed name, normalized email, and encoded password hash through the shared pool. It selects the UUID, name, email, and verification status for the controller's HTTP 201 response. Verification status is derived from the nullable timestamp.
+
+PostgreSQL enforces the named `users_email_key` unique constraint. The service maps only that unique violation to HTTP 409, so concurrent attempts need no preliminary lookup. Other database failures use the centralized generic 500 response. The app logs only the registration request's usual metadata and error code.
+
+The base users migration creates a UUID primary key with a generated default, a normalized unique email, a required password hash, and required `timestamptz` creation and update fields initialized by PostgreSQL. An additive migration adds required `full_name` and nullable `email_verified_at`. It backfills any accounts from the base migration with `Unknown User`, leaving them unverified. Both migrations run as an explicit deployment step. Rolling back the profile migration removes the two fields. Rolling back the base migration drops `users` and its data.
+
+The registration rate limiter uses the library's expiring in-memory stores and runs before hashing. The process-wide cap bounds how many new IP and email counters can be created during the keyed windows. The IP key comes from the socket, with IPv6 subnet grouping. Excess requests use the centralized HTTP 429 response and include `Retry-After`. A shared store is required before horizontal scaling. The process-wide cap can also throttle legitimate signups during bursts.
+
+## Database entities
 
 | Entity | Responsibility | Initial fields and relationships |
 | --- | --- | --- |
-| `users` | Store account identity and authentication data. | ID, unique email, password hash, created and updated timestamps. |
+| `users` | Store registered account identities and password hashes. | UUID, full name, unique normalized email, password hash, nullable email verification timestamp, and created and updated timestamps. Implemented. |
 | `monitors` | Store a user's monitoring configuration. | ID, owner via `user_id`, name, target URL, check interval, active or paused state, created and updated timestamps. A user can own many monitors. |
 | `monitor_checks` | Store each monitor's check results for history and analytics. | ID, `monitor_id`, check timestamp, outcome, nullable HTTP status and response duration, and an optional safe failure category. A monitor can have many checks. |
 
-These are proposed entities. Migrations will establish concrete types, constraints, and indexes when each feature is implemented.
+Monitor entities remain planned. Their migrations will establish concrete types, constraints, and indexes when those features are implemented.
+
+## Planned authentication
+
+- Email and password login will issue JWT access tokens. Separate authentication sessions will store hashes of cryptographically random refresh tokens. Refresh-token rotation will be atomic. Browser cookies will be HttpOnly with CSRF protection. Logout, current-user retrieval, and session revocation will use the session model.
+- Email verification will use a six-digit OTP, a server-enforced 60-second resend cooldown, a ten-minute expiration, limited attempts, keyed OTP digests, and atomic consumption. Monitoring operations will require verified email.
+- Password recovery will have three steps. Request an OTP, verify it to obtain temporary reset authorization, then submit a new password with that authorization. Password changes will support session revocation. Profile and security settings will expose the account controls.
+- Future migrations may add `auth_sessions` and `auth_challenges`.
+
+## Planned frontend
+
+Use React with JavaScript ES modules, Vite, Tailwind CSS v4, Redux Toolkit and React Redux, React Router DOM, Axios, React Hook Form, Lucide React, and Sonner. Follow the design system's light, dark, and system themes.
+
+- `main.jsx` will be the entry point and mount providers. `App.jsx` will initialize authentication and shared application providers. `AppRouter` will hold route configuration.
+- `MainLayout` will serve public pages, `AuthLayout` authentication pages, and `DashboardLayout` the authenticated shell. Add `SettingsLayout` when account and security settings need it.
+- Share `Button`, `FormField`, `Loader`, and related components. Centralize Axios configuration, API errors, and service calls.
+- Keep authentication state and selectors in a Redux slice. Guard protected routes and require verified email where the feature needs it.
 
 ## Later versions
 
