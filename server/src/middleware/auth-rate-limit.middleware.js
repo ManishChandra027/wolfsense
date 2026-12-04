@@ -1,0 +1,40 @@
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { ApiError } from '../utils/ApiError.js';
+
+const minute = 60_000;
+
+export function createAuthRateLimits({ processLimit, ipLimit, emailLimit, action }) {
+  const options = {
+    standardHeaders: 'draft-6',
+    legacyHeaders: false,
+    handler(_request, _response, next) {
+      next(new ApiError(429, `Too many ${action} requests. Try again later.`, 'RATE_LIMITED'));
+    },
+  };
+
+  // Each limiter has a separate expiring store. The process cap bounds new keyed counters.
+  return {
+    process: rateLimit({
+      ...options,
+      windowMs: minute,
+      limit: processLimit,
+      keyGenerator: () => action,
+    }),
+    ip: rateLimit({
+      ...options,
+      windowMs: 15 * minute,
+      limit: ipLimit,
+      keyGenerator: (request) => ipKeyGenerator(request.socket.remoteAddress ?? 'unknown'),
+    }),
+    email: rateLimit({
+      ...options,
+      windowMs: 15 * minute,
+      limit: emailLimit,
+      keyGenerator: (request) => request.body.email,
+    }),
+  };
+}
+
+export const loginLimits = createAuthRateLimits({
+  processLimit: 180, ipLimit: 30, emailLimit: 8, action: 'login',
+});

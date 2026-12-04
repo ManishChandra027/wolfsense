@@ -56,17 +56,28 @@ The registration rate limiter uses the library's expiring in-memory stores and r
 | Entity | Responsibility | Initial fields and relationships |
 | --- | --- | --- |
 | `users` | Store registered account identities and password hashes. | UUID, full name, unique normalized email, password hash, nullable email verification timestamp, and created and updated timestamps. Implemented. |
+| `auth_sessions` | Store independent login sessions. | UUID, indexed user FK with cascade delete, unique SHA-256 refresh digest, expiration and optional revocation, and created and updated timestamps. Implemented. |
 | `monitors` | Store a user's monitoring configuration. | ID, owner via `user_id`, name, target URL, check interval, active or paused state, created and updated timestamps. A user can own many monitors. |
 | `monitor_checks` | Store each monitor's check results for history and analytics. | ID, `monitor_id`, check timestamp, outcome, nullable HTTP status and response duration, and an optional safe failure category. A monitor can have many checks. |
 
 Monitor entities remain planned. Their migrations will establish concrete types, constraints, and indexes when those features are implemented.
 
+## Login and session creation
+
+The router checks a supplied browser Origin against an exact allowlist, then applies process and socket-IP limits. Zod validates the login body and normalizes the email before the email limiter runs. The service loads the account's credential record, verifies with Argon2id, and uses a dummy hash when no account exists. Only verified credentials reach session creation.
+
+The service assigns a session UUID and creates the opaque refresh credential from 32 random bytes. It signs a 15-minute HS256 access token with the user and session IDs before attempting the session insert. The insert persists the user ID, the SHA-256 digest, and the seven-day expiration. This order keeps signing failures from creating sessions. Cookies are emitted only after persistence succeeds. A client that disconnects before receiving the cookies can leave an abandoned session record. Expired or abandoned session cleanup can be added with session lifecycle management.
+
+The controller returns the same public user fields as registration and derives verification from the account's timestamp. Host-only HttpOnly cookies use SameSite=Lax and Secure in production. The JWT contains only identity, expiration, session, and issuer/audience claims. Login completion logs contain only the existing route metadata and safe error codes.
+
+Migrations still use the shared base configuration without the runtime JWT secret. Accepted browser origins are deployment configuration. The backend assumes same-site browser and API traffic. Task 08 must protect cookie-authenticated state changes with CSRF controls and enforce session expiry and revocation when accepting credentials.
+
 ## Planned authentication
 
-- Email and password login will issue JWT access tokens. Separate authentication sessions will store hashes of cryptographically random refresh tokens. Refresh-token rotation will be atomic. Browser cookies will be HttpOnly with CSRF protection. Logout, current-user retrieval, and session revocation will use the session model.
+- Task 08 adds atomic refresh-token rotation, logout, current-user retrieval, authentication middleware, and CSRF protection to the existing login and session model.
 - Email verification will use a six-digit OTP, a server-enforced 60-second resend cooldown, a ten-minute expiration, limited attempts, keyed OTP digests, and atomic consumption. Monitoring operations will require verified email.
 - Password recovery will have three steps. Request an OTP, verify it to obtain temporary reset authorization, then submit a new password with that authorization. Password changes will support session revocation. Profile and security settings will expose the account controls.
-- Future migrations may add `auth_sessions` and `auth_challenges`.
+- A future migration may add `auth_challenges`.
 
 ## Planned frontend
 

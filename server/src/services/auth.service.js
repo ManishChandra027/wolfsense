@@ -1,6 +1,13 @@
-import { insertUser } from '../repositories/users.repository.js';
+import { randomUUID } from 'node:crypto';
+import { authPolicy } from '../config/auth.js';
+import { insertAuthSession } from '../repositories/auth-session.repository.js';
+import { findUserForLogin, insertUser } from '../repositories/users.repository.js';
 import { ApiError } from '../utils/ApiError.js';
-import { hashPassword } from '../utils/password.js';
+import { hashPassword, verifyPassword } from '../utils/password.js';
+import { createRefreshToken, signAccessToken } from '../utils/tokens.js';
+
+// Synthetic hash with the registration work factors. It belongs to no account.
+const dummyHash = '$argon2id$v=19$m=19456,t=2,p=1$Z+cVlPUZW535ayAEfAyknA$A0+in5rTnC9fvr2S2P33YQQFdb/hP97k5Cg2ZBauQis';
 
 export async function registerUser({ fullName, email, password }) {
   const passwordHash = await hashPassword(password);
@@ -14,4 +21,35 @@ export async function registerUser({ fullName, email, password }) {
 
     throw error;
   }
+}
+
+export async function loginUser({ email, password }) {
+  const account = await findUserForLogin(email);
+  const validPassword = await verifyPassword(account?.passwordHash ?? dummyHash, password);
+  if (!account || !validPassword) {
+    throw new ApiError(401, 'Invalid email or password.', 'INVALID_CREDENTIALS');
+  }
+
+  const sessionId = randomUUID();
+  const expiresAt = new Date(Date.now() + authPolicy.refreshSessionMs);
+  const refresh = createRefreshToken();
+  // Signing first means a signing failure cannot leave a session in the database.
+  const accessToken = signAccessToken(account.id, sessionId);
+  await insertAuthSession({
+    id: sessionId,
+    userId: account.id,
+    refreshTokenHash: refresh.hash,
+    expiresAt,
+  });
+
+  return {
+    user: {
+      id: account.id,
+      fullName: account.fullName,
+      email: account.email,
+      isEmailVerified: account.emailVerifiedAt !== null,
+    },
+    accessToken,
+    refreshToken: refresh.token,
+  };
 }

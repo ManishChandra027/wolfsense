@@ -26,7 +26,7 @@ Start with a reliable view of whether applications are up and how they respond. 
 | UI | Recharts, Lucide React, Sonner |
 | Server | Node.js, Express.js, dotenv, Zod, Pino, express-rate-limit, node-cron |
 | Data | PostgreSQL, pg (node-postgres), raw parameterized SQL, node-pg-migrate |
-| Authentication | Argon2id for password hashing, JWT in secure HTTP-only cookies planned |
+| Authentication | Argon2id, jsonwebtoken, cookie-parser, and PostgreSQL-backed sessions |
 | Testing | Vitest, Supertest |
 
 Later versions plan to introduce Redis, BullMQ, Socket.IO, Docker, Docker Compose, Nginx, AWS, GitHub Actions, Prometheus, Grafana, OpenTelemetry, and an LLM API.
@@ -47,7 +47,7 @@ Later versions plan to introduce Redis, BullMQ, Socket.IO, Docker, Docker Compos
 
 ## Development status
 
-WolfSense is in V1 development. The Express backend includes user registration, HTTP liveness, PostgreSQL readiness, and graceful shutdown.
+WolfSense is in V1 development. The Express backend includes registration, login with database-backed sessions, HTTP liveness, PostgreSQL readiness, and graceful shutdown.
 
 ## Set up PostgreSQL on Windows
 
@@ -94,6 +94,14 @@ DATABASE_URL=postgresql://wolfsense_app:YOUR_PASSWORD@localhost:5432/wolfsense
 ```
 
 `NODE_ENV` accepts `development`, `test`, or `production`. `PORT` accepts integers from 1 to 65535. The defaults are `development` and `5000`. `LOG_LEVEL` defaults to `info` and accepts `trace`, `debug`, `info`, `warn`, `error`, `fatal`, or `silent`. Variables already set in the process environment take precedence.
+
+The backend requires `ACCESS_TOKEN_SECRET`, a 32-byte cryptographically random secret encoded as 64 hexadecimal characters. For a local PowerShell session, generate it without printing it:
+
+```powershell
+$env:ACCESS_TOKEN_SECRET = node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Use a stable secret in your ignored `.env` or deployment secret store if access tokens should survive a process restart. In production, set `AUTH_TRUSTED_ORIGINS` to a comma-separated list of exact HTTPS browser origins, without trailing slashes. In development, the default allows `localhost` and `127.0.0.1` on the API port and on port `5173`. Migrations use the existing database configuration and do not require the signing secret.
 
 Apply pending migrations before starting the backend:
 
@@ -188,6 +196,42 @@ Names are trimmed and must contain 2–80 characters. Emails are trimmed and low
 Registration stores salted Argon2id hashes with 19 MiB of memory, two passes, and one lane. New accounts start with a null verification timestamp. Completion logs contain request metadata and omit submitted credentials. The duplicate-email response reveals that an email is registered.
 
 Registration is limited to 120 requests per minute per process, 10 per 15 minutes per direct IPv4 peer or IPv6 /56 subnet, and 5 per 15 minutes per normalized email. A blocked request returns HTTP 429 with `RATE_LIMITED` and a `Retry-After` header. The app uses the socket address and ignores forwarded IP headers. Limits are stored in memory and reset on restart. Use shared rate-limit storage before horizontal scaling. Configure an explicit trusted-proxy policy before relying on client IPs behind a proxy.
+
+## Login and sessions
+
+Run `npm run migrate:up` to create `auth_sessions` before trying login. It stores the session UUID, user UUID, unique refresh token hash, expiration, optional revocation time, and creation and update times. A user can have multiple sessions. Deleting a user cascades to their sessions. Rolling back this migration drops the sessions table and preserves user accounts.
+
+Send `POST /api/v1/auth/login` with a JSON body containing only `email` and `password`. Emails use the registration normalization rules. Login accepts passwords of 1–128 Unicode characters and verifies them as supplied. Successful login returns HTTP 200 with an account payload:
+
+```json
+{
+  "success": true,
+  "message": "Login successful.",
+  "data": {
+    "user": {
+      "id": "a5ec5cc0-11d2-4d71-b05f-70cedc77d159",
+      "fullName": "Example User",
+      "email": "user@example.com",
+      "isEmailVerified": false
+    }
+  }
+}
+```
+
+An unknown email and a wrong password both return HTTP 401 with `INVALID_CREDENTIALS`. Unverified accounts can log in. Successful account responses use `Cache-Control: no-store`. The access and refresh credentials are delivered in host-only cookies. Both are HttpOnly, SameSite=Lax, and Secure in production.
+
+| Cookie | Path | Lifetime | Purpose |
+| --- | --- | --- | --- |
+| `accessToken` | `/api/v1` | 15 minutes | HS256 JWT with `sub`, `sid`, `iat`, `exp`, issuer `wolfsense`, and audience `wolfsense-api` |
+| `refreshToken` | `/api/v1/auth` | 7 days | Opaque URL-safe token from 32 random bytes. PostgreSQL stores the SHA-256 digest. |
+
+Login allows 180 attempts per minute per process, 30 per 15 minutes per direct IPv4 peer or IPv6 /56 subnet, and 8 per 15 minutes per normalized email. These counters are independent of registration and count successful as well as failed attempts. Blocked requests return HTTP 429 with `Retry-After`. A known email can be temporarily throttled by repeated attempts from another caller. The stores reset when the process restarts. Scaling requires shared storage, and proxy deployments require an explicit policy before using forwarded client IPs.
+
+A supplied browser `Origin` must exactly match a trusted origin or login returns HTTP 403. Clients without an Origin header can submit JSON directly. Deploy browser and API on the same site, preferably the same origin. Task 08 will add CSRF protection for cookie-authenticated state-changing requests, session-backed authentication middleware, rotation, logout, and current-user retrieval.
+
+The dummy Argon2id verification for unknown accounts reduces obvious timing differences, but database and runtime differences can still affect response times. JWT payloads are signed and readable.
+
+Task 07 passed all 63 automated tests on Node.js 24 LTS. A disposable PostgreSQL 18.7 instance verified all migrations, login and cookies in both runtime configurations, independent sessions, credential-safe logs, and rollback that preserved the existing user.
 
 ## Database troubleshooting
 

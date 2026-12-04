@@ -4,6 +4,8 @@ import { env } from './env.js';
 const sensitiveFields = [
   'password', 'passwordHash', 'password_hash',
   'accessToken', 'access_token', 'refreshToken', 'refresh_token',
+  'refreshTokenHash', 'refresh_token_hash',
+  'ACCESS_TOKEN_SECRET', 'accessTokenSecret', 'refreshTokenHash', 'refresh_token_hash',
   'apiKey', 'api_key', 'DATABASE_URL', 'databaseUrl', 'connectionString',
 ];
 

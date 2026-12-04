@@ -11,3 +11,15 @@ export async function insertUser({ fullName, email, passwordHash }) {
 
   return rows[0];
 }
+
+export async function findUserForLogin(email) {
+  const { rows } = await getPool().query(
+    `SELECT id, full_name AS "fullName", email, password_hash AS "passwordHash",
+            email_verified_at AS "emailVerifiedAt"
+     FROM public.users
+     WHERE email = $1`,
+    [email],
+  );
+
+  return rows[0];
+}

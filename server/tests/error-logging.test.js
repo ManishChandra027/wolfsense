@@ -173,6 +173,8 @@ describe('request logging', () => {
     logger.info({
       password: 'secret-password',
       passwordHash: 'secret-hash',
+      refreshTokenHash: 'secret-refresh-hash',
+      ACCESS_TOKEN_SECRET: 'secret-signing-key',
       authentication: { accessToken: 'secret-access', refreshToken: 'secret-refresh', apiKey: 'secret-key' },
       DATABASE_URL: 'postgresql://secret-connection',
       req: { headers: { authorization: 'secret-authorization', cookie: 'secret-cookie' } },

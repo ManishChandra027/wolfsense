@@ -1,4 +1,5 @@
 import express from 'express';
+import cookieParser from 'cookie-parser';
 import { errorMiddleware, handleErrorFallback } from './middleware/error.middleware.js';
 import { requestLogger } from './middleware/request-logger.middleware.js';
 import authRoutes from './routes/auth.routes.js';
@@ -11,6 +12,7 @@ const apiPrefix = '/api/v1';
 app.disable('x-powered-by');
 app.use(requestLogger);
 app.use(express.json({ limit: '100kb' }));
+app.use(cookieParser());
 app.use(apiPrefix, (_request, response, next) => {
   response.locals.routePrefix = apiPrefix;
   next();

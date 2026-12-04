@@ -1,43 +1,35 @@
-import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
 import { z } from 'zod';
+import { baseEnvSchema, readEnv } from './environment.js';
 
-const envPath = fileURLToPath(new URL('../../.env', import.meta.url));
-const { error } = dotenv.config({ path: envPath, quiet: true });
-
-if (error && error.code !== 'ENOENT') {
-  throw new Error('Unable to read the server .env file.');
+function isHttpOrigin(value) {
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === value;
+  } catch {
+    return false;
+  }
 }
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent']).default('info'),
-  PORT: z.string()
-    .regex(/^\d+$/)
-    .transform(Number)
-    .pipe(z.number().int().min(1).max(65535))
-    .default(5000),
-  DATABASE_URL: z.string().refine((value) => {
-    try {
-      const url = new URL(value);
-      // Check that encoded components can be decoded before pg uses them.
-      decodeURIComponent(value);
-      return /^postgres(?:ql)?:\/\//.test(value)
-        && Boolean(url.hostname)
-        && url.pathname.length > 1
-        && url.port !== '0'
-        && !url.hash;
-    } catch {
-      return false;
-    }
-  }),
+const envSchema = baseEnvSchema.extend({
+  ACCESS_TOKEN_SECRET: z.string().regex(/^[a-fA-F0-9]{64}$/),
+  AUTH_TRUSTED_ORIGINS: z.string()
+    .transform((value) => value.split(',').map((origin) => origin.trim()))
+    .pipe(z.array(z.string().refine(isHttpOrigin)).min(1))
+    .optional(),
+}).superRefine((config, context) => {
+  if (config.NODE_ENV === 'production' &&
+      (!config.AUTH_TRUSTED_ORIGINS || config.AUTH_TRUSTED_ORIGINS.some((origin) => !origin.startsWith('https://')))) {
+    context.addIssue({ code: 'custom', path: ['AUTH_TRUSTED_ORIGINS'] });
+  }
 });
 
-const result = envSchema.safeParse(process.env);
+const config = readEnv(envSchema);
+const localOrigins = [config.PORT, 5173].flatMap((port) => [
+  `http://localhost:${port}`,
+  `http://127.0.0.1:${port}`,
+]);
 
-if (!result.success) {
-  const invalidKeys = [...new Set(result.error.issues.map(({ path }) => path.join('.')))];
-  throw new Error(`Invalid server configuration. Check ${invalidKeys.join(', ')}.`);
-}
-
-export const env = result.data;
+export const env = {
+  ...config,
+  AUTH_TRUSTED_ORIGINS: config.AUTH_TRUSTED_ORIGINS ?? localOrigins,
+};

@@ -1,11 +1,13 @@
 import { Router } from 'express';
-import { register } from '../controllers/auth.controller.js';
+import { login, register } from '../controllers/auth.controller.js';
+import { loginLimits } from '../middleware/auth-rate-limit.middleware.js';
+import { requireTrustedLoginOrigin } from '../middleware/login-origin.middleware.js';
 import {
   registrationEmailLimit,
   registrationGlobalLimit,
   registrationIpLimit,
 } from '../middleware/registration-rate-limit.middleware.js';
-import { validateRegistration } from '../validation/register.validation.js';
+import { validateLogin, validateRegistration } from '../validation/auth.validation.js';
 
 const router = Router();
 
@@ -16,6 +18,16 @@ router.post(
   validateRegistration,
   registrationEmailLimit,
   register,
+);
+
+router.post(
+  '/auth/login',
+  requireTrustedLoginOrigin,
+  loginLimits.process,
+  loginLimits.ip,
+  validateLogin,
+  loginLimits.email,
+  login,
 );
 
 export default router;
