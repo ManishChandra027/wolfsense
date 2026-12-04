@@ -7,7 +7,7 @@ import {
   registrationGlobalLimit,
   registrationIpLimit,
 } from '../middleware/registration-rate-limit.middleware.js';
-import { validateLogin, validateRegistration } from '../validation/auth.validation.js';
+import { validateLogin, validateRegistration } from '../validations/auth.validation.js';
 
 const router = Router();
 

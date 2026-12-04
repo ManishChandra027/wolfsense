@@ -1,5 +1,5 @@
-import { accessCookie, refreshCookie } from '../config/auth.js';
 import { loginUser, registerUser } from '../services/auth.service.js';
+import { accessCookie, refreshCookie } from '../utils/authCookies.js';
 
 export async function register(request, response) {
   const user = await registerUser(request.body);

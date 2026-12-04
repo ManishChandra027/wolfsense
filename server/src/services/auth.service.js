@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { authPolicy } from '../config/auth.js';
 import { insertAuthSession } from '../repositories/auth-session.repository.js';
-import { findUserForLogin, insertUser } from '../repositories/users.repository.js';
+import { findUserForLogin, insertUser } from '../repositories/user.repository.js';
 import { ApiError } from '../utils/ApiError.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
-import { createRefreshToken, signAccessToken } from '../utils/tokens.js';
+import { createRefreshToken, signAccessToken } from '../utils/token.js';
 
 // Synthetic hash with the registration work factors. It belongs to no account.
 const dummyHash = '$argon2id$v=19$m=19456,t=2,p=1$Z+cVlPUZW535ayAEfAyknA$A0+in5rTnC9fvr2S2P33YQQFdb/hP97k5Cg2ZBauQis';
