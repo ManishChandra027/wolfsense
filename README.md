@@ -1,0 +1,211 @@
+# WolfSense
+
+WolfSense is a planned application monitoring and DevOps platform for developers and operators.
+
+## Problem
+
+Small teams often discover outages from users and have to piece together availability, response times, and deployment context across separate tools. That delays detection and makes incidents harder to investigate.
+
+## Vision
+
+Start with a reliable view of whether applications are up and how they respond. Over time, connect monitoring with incidents, deployments, and infrastructure signals so teams can investigate issues in one place, with AI-assisted analysis in a later release.
+
+## Planned V1 features
+
+- Account registration, sign-in, sign-out, and account settings
+- Monitor creation, editing, pausing, resuming, and deletion
+- Secure manual and scheduled health checks
+- Dashboard statistics, response-time and uptime charts, and filterable check history
+
+## Planned stack
+
+| Area | V1 technologies |
+| --- | --- |
+| Language | JavaScript with ES Modules |
+| Client | React, Vite, Tailwind CSS, React Router, Redux Toolkit, React Hook Form, Axios |
+| UI | Recharts, Lucide React, Sonner |
+| Server | Node.js, Express.js, dotenv, Zod, Pino, node-cron |
+| Data | PostgreSQL, pg (node-postgres), raw parameterized SQL, node-pg-migrate |
+| Authentication | JWT in secure HTTP-only cookies, bcrypt for password hashing |
+| Testing | Vitest, Supertest |
+
+Later versions plan to introduce Redis, BullMQ, Socket.IO, Docker, Docker Compose, Nginx, AWS, GitHub Actions, Prometheus, Grafana, OpenTelemetry, and an LLM API.
+
+## Version roadmap
+
+| Version | Focus |
+| --- | --- |
+| V1 | Uptime monitoring, authentication, monitor management, scheduling, dashboard, and analytics |
+| V2 | Redis, queues, workers, retries, and reliable scheduling |
+| V3 | Real-time monitoring, incidents, alerts, and public status pages |
+| V4 | Docker, container networking, and Nginx |
+| V5 | AWS deployment, networking, storage, and backups |
+| V6 | CI/CD, GitHub integration, and deployment tracking |
+| V7 | Infrastructure monitoring, logs, and metrics |
+| V8 | AI-powered incident analysis and debugging |
+| V9 | Scalability, distributed monitoring, load testing, and production hardening |
+
+## Development status
+
+WolfSense is in V1 development. The Express backend includes HTTP liveness, PostgreSQL readiness, and graceful shutdown. The database integration has been verified locally, and the migration workflow has been verified against a disposable PostgreSQL database.
+
+## Set up PostgreSQL on Windows
+
+Use an existing supported PostgreSQL installation. If you need to install it, use the latest PostgreSQL 18 minor release from the [Windows installers page](https://www.postgresql.org/download/windows/) and include PostgreSQL Server and Command Line Tools. Keep port `5432` for the examples below and use the installer’s prompt to set the local `postgres` administrator password. See the [PostgreSQL support schedule](https://www.postgresql.org/support/versioning/).
+
+Open PowerShell and connect to the local server. Adjust the executable path for your installation:
+
+```powershell
+$psql = 'C:\Program Files\PostgreSQL\18\bin\psql.exe'
+& $psql --version
+& $psql -h localhost -p 5432 -U postgres -d postgres -W
+```
+
+At the `psql` prompt, create the dedicated non-superuser role and its development database. If either already exists, inspect it with `\du wolfsense_app` or `\l wolfsense` and reuse it if the role and ownership match. Enter the application password when `\password` prompts.
+
+```sql
+CREATE ROLE wolfsense_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+\password wolfsense_app
+CREATE DATABASE wolfsense OWNER wolfsense_app;
+\q
+```
+
+Verify the role can connect. Enter its application password at the prompt:
+
+```powershell
+& $psql -h localhost -p 5432 -U wolfsense_app -d wolfsense -W -c 'SELECT 1;'
+```
+
+## Run the backend
+
+Use Node.js 24 or 26 LTS with npm. From the WolfSense project root in PowerShell, install dependencies and create the local environment file if you are setting up for the first time:
+
+```powershell
+Set-Location server
+npm ci
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+```
+
+Set `DATABASE_URL` in `.env` using the following format. Replace `YOUR_PASSWORD` with the local role password. Percent-encode reserved characters in URL credentials, for example `@` as `%40` and `#` as `%23`. PowerShell's `[Uri]::EscapeDataString(...)` can encode a credential component. Keep the actual URL in the ignored `.env` file or the process environment.
+
+```dotenv
+DATABASE_URL=postgresql://wolfsense_app:YOUR_PASSWORD@localhost:5432/wolfsense
+```
+
+`NODE_ENV` accepts `development`, `test`, or `production`. `PORT` accepts integers from 1 to 65535. The defaults are `development` and `5000`. `LOG_LEVEL` defaults to `info` and accepts `trace`, `debug`, `info`, `warn`, `error`, `fatal`, or `silent`. Variables already set in the process environment take precedence.
+
+Apply pending migrations before starting the backend:
+
+```powershell
+npm run migrate:up
+npm run dev
+```
+
+For production startup, set `NODE_ENV` to `production` and start the server without watch mode:
+
+```powershell
+$env:NODE_ENV = 'production'
+npm start
+```
+
+To run the automated tests from `server/`, use the following command. The suite uses mocks for database operations and runs without a developer `.env` or a live PostgreSQL service.
+
+```powershell
+npm test
+```
+
+With the server running on the default port, check both endpoints from a second PowerShell terminal:
+
+```powershell
+Invoke-RestMethod http://localhost:5000/api/v1/health | ConvertTo-Json
+Invoke-RestMethod http://localhost:5000/api/v1/ready | ConvertTo-Json
+```
+
+`GET /api/v1/health` reports HTTP liveness and responds with HTTP 200 and a fresh UTC timestamp:
+
+```json
+{
+  "success": true,
+  "message": "WolfSense API is healthy",
+  "data": {
+    "status": "UP",
+    "timestamp": "2026-12-02T10:00:00.000Z"
+  }
+}
+```
+
+`GET /api/v1/ready` runs a bounded `SELECT 1;` through the pool. It returns HTTP 200 with `status` and `database` set to `UP` when the query succeeds, or HTTP 503 with both fields set to `DOWN` when the query fails. An unavailable database blocks startup. After startup, a database outage changes readiness while liveness continues to report HTTP availability.
+
+## API errors and logging
+
+Every request handled by Express receives a server-generated `X-Request-Id`. Centralized error responses include the same ID in the body, along with `success`, `message`, and `code`. Use the ID to find the request in the JSON logs.
+
+```json
+{
+  "success": false,
+  "message": "Route not found",
+  "code": "ROUTE_NOT_FOUND",
+  "requestId": "a5ec5cc0-11d2-4d71-b05f-70cedc77d159"
+}
+```
+
+Malformed JSON returns HTTP 400 with `INVALID_JSON`, bodies above the 100 KB limit return HTTP 413 with `PAYLOAD_TOO_LARGE`, and unexpected exceptions return HTTP 500 with `INTERNAL_SERVER_ERROR`. The health and readiness response bodies keep their existing format.
+
+Pino writes JSON logs to standard output. HTTP logs use `info` for successful responses, `warn` for client errors and ordinary disconnects, and `error` for server failures. Each completion record includes the request ID, method, declared route pattern when available, HTTP status if sent, and duration. Raw URLs, query strings, bodies, headers, and database errors are excluded. Redaction covers common credential fields if they are accidentally included in structured data.
+
+Throw `ApiError` for expected failures with a stable code and a safe public message. Include validation details only when a client can act on them and they contain no secrets. Let unexpected failures reach the centralized handler. Express 5 also forwards rejected route promises.
+
+## Database troubleshooting
+
+- If startup reports invalid `DATABASE_URL`, check that the value includes a PostgreSQL protocol, host, and database name, and that special characters in credentials are encoded.
+- If startup cannot verify PostgreSQL, use `Test-NetConnection localhost -Port 5432` to check the listener. Confirm the PostgreSQL service is running in Windows Services, and use the `psql` command above to verify credentials and the database name.
+- If readiness returns 503 after startup, run the same `psql` check to confirm the database is reachable with the configured role.
+
+## Database migrations
+
+WolfSense uses node-pg-migrate and timestamped JavaScript ES modules in `server/migrations/`. From `server/` in PowerShell, create a migration with a name that describes its schema change:
+
+```powershell
+npm run migrate:create -- add-example-index
+```
+
+Creation works without a database connection. Fill in the generated `up` function to apply the change and the `down` function to reverse it where appropriate. Review both functions before running the migration.
+
+For local development, configure `DATABASE_URL`, apply pending migrations explicitly, then start the backend:
+
+```powershell
+npm run migrate:up
+npm run dev
+```
+
+Applied migrations are recorded in `public.pgmigrations`. Version 9.0.1 has no native status command. To check applied migrations in PowerShell, use the `$psql` executable path from the Windows setup section:
+
+```powershell
+& $psql -h localhost -p 5432 -U wolfsense_app -d wolfsense -W -c "SELECT to_regclass('public.pgmigrations');"
+& $psql -h localhost -p 5432 -U wolfsense_app -d wolfsense -W -c "SELECT name, run_on FROM public.pgmigrations ORDER BY id;"
+```
+
+Run the history query once the first command confirms the table exists. An empty result from the first command means the history table has yet to be created. Compare the recorded names with the files in `server/migrations/` to identify pending migrations.
+
+To roll back the latest applied migration, confirm the target database and review its `down` function first. Rollbacks can remove data. Back up affected data before running a destructive rollback.
+
+```powershell
+npm run migrate:down
+```
+
+Keep schema changes in small, descriptive migrations with appropriate constraints and indexes. Make later changes in new files after a migration has been applied to a shared environment. Keep credentials and sensitive data out of migration files. Run production migrations as a separate, controlled deployment step.
+
+### Migration troubleshooting
+
+- If the migration command rejects `DATABASE_URL`, check the ignored `.env` and any environment variable overrides. Use the `psql` connectivity check above to confirm the role can log in.
+- For permission errors, check that the local application role owns the development database and can create objects in `public`.
+- For lock or migration order errors, check for another running migration and compare the recorded history with the migration files before retrying. Keep order checks and locking enabled.
+
+## Documentation
+
+- [Roadmap](docs/roadmap.md)
+- [Architecture](docs/architecture.md)
+- [Design system](docs/design-system.md)
+- [Progress tracker](docs/progress.md)
+- [Engineering instructions](AGENTS.md)

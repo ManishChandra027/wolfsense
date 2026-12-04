@@ -1,0 +1,31 @@
+{
+  "name": "wolfsense-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WolfSense HTTP API",
+  "type": "module",
+  "engines": {
+    "node": "^24.0.0 || ^26.0.0"
+  },
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "vitest run",
+    "migrate:create": "node-pg-migrate create --migration-file-language js --migration-filename-format timestamp",
+    "migrate:up": "node-pg-migrate up --config-file migrate.config.mjs --single-transaction --lock",
+    "migrate:down": "node-pg-migrate down 1 --config-file migrate.config.mjs --single-transaction --lock"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "node-pg-migrate": "9.0.1",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2",
+    "vitest": "^4.1.12"
+  }
+}

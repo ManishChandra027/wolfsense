@@ -1,0 +1,82 @@
+import { env } from './config/env.js';
+import { logger } from './config/logger.js';
+import app from './app.js';
+import { closeDatabasePool, verifyDatabaseConnection } from './db/index.js';
+
+const shutdownTimeoutMs = 10_000;
+let server;
+let shuttingDown = false;
+
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  const timeout = setTimeout(() => {
+    logger.fatal({ event: 'shutdown_timeout', timeoutMs: shutdownTimeoutMs }, 'WolfSense shutdown timed out');
+    process.exit(1);
+  }, shutdownTimeoutMs);
+
+  try {
+    if (server?.listening) {
+      await new Promise((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  } catch {
+    logger.error({ event: 'shutdown_failed', resource: 'http' }, 'Could not close the HTTP server');
+    process.exitCode = 1;
+  }
+
+  try {
+    await closeDatabasePool();
+  } catch {
+    logger.error({ event: 'shutdown_failed', resource: 'database' }, 'Could not close the PostgreSQL connection pool');
+    process.exitCode = 1;
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  logger.info({ event: 'shutdown_complete', exitCode: process.exitCode ?? 0 }, 'WolfSense shutdown complete');
+}
+
+function handleSignal(signal) {
+  if (shuttingDown) return;
+  logger.info({ event: 'shutdown_started', signal }, 'Shutting down WolfSense');
+  void shutdown();
+}
+
+process.on('SIGINT', handleSignal);
+process.on('SIGTERM', handleSignal);
+
+async function start() {
+  try {
+    await verifyDatabaseConnection();
+  } catch {
+    if (shuttingDown) return;
+    logger.error(
+      { event: 'startup_failed', resource: 'database' },
+      'Could not verify PostgreSQL connectivity. Check DATABASE_URL and the database server.',
+    );
+    process.exitCode = 1;
+    await shutdown();
+    return;
+  }
+
+  if (shuttingDown) return;
+
+  logger.info({ event: 'database_connected' }, 'PostgreSQL connectivity verified');
+  server = app.listen(env.PORT);
+  server.once('listening', () => {
+    logger.info({ event: 'http_listening', port: env.PORT }, 'WolfSense API listening');
+  });
+  server.on('error', (error) => {
+    const message = error.code === 'EADDRINUSE'
+      ? `Port ${env.PORT} is already in use.`
+      : 'Could not start or run the HTTP server.';
+    logger.error({ event: 'http_server_error', port: env.PORT }, message);
+    process.exitCode = 1;
+    void shutdown();
+  });
+}
+
+await start();

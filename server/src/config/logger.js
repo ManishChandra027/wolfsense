@@ -1,0 +1,23 @@
+import pino from 'pino';
+import { env } from './env.js';
+
+const sensitiveFields = [
+  'password', 'passwordHash', 'password_hash',
+  'accessToken', 'access_token', 'refreshToken', 'refresh_token',
+  'apiKey', 'api_key', 'DATABASE_URL', 'databaseUrl', 'connectionString',
+];
+
+const sensitiveHeaders = ['authorization', 'cookie', 'set-cookie', 'x-api-key'];
+const headerPaths = ['headers', '*.headers'].flatMap((name) =>
+  sensitiveHeaders.map((header) => `${name}["${header}"]`),
+);
+
+export function createLogger(level, destination) {
+  return pino({
+    level,
+    base: { name: 'WolfSense' },
+    redact: [...headerPaths, ...sensitiveFields, ...sensitiveFields.map((field) => `*.${field}`)],
+  }, destination);
+}
+
+export const logger = createLogger(env.LOG_LEVEL);

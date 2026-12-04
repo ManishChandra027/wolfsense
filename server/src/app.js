@@ -1,0 +1,22 @@
+import express from 'express';
+import { errorMiddleware, handleErrorFallback } from './middleware/error.middleware.js';
+import { requestLogger } from './middleware/request-logger.middleware.js';
+import healthRoutes from './routes/health.routes.js';
+import { ApiError } from './utils/ApiError.js';
+
+const app = express();
+const apiPrefix = '/api/v1';
+
+app.disable('x-powered-by');
+app.use(requestLogger);
+app.use(express.json({ limit: '100kb' }));
+app.use(apiPrefix, (_request, response, next) => {
+  response.locals.routePrefix = apiPrefix;
+  next();
+}, healthRoutes);
+app.use((_request, _response, next) => {
+  next(new ApiError(404, 'Route not found', 'ROUTE_NOT_FOUND'));
+});
+app.use(errorMiddleware, handleErrorFallback);
+
+export default app;

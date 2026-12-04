@@ -1,0 +1,50 @@
+# Dependencies
+node_modules/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Build and test outputs
+dist/
+build/
+coverage/
+.nyc_output/
+
+# Logs and temporary files
+logs/
+*.log
+tmp/
+temp/
+*.tmp
+*.swp
+*.swo
+*~
+
+# Operating system and local editors
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+
+# AI agent instructions
+AGENTS.md
+CLAUDE.md
+.cursor/
+.codex/
+
+# Personal development planning
+docs/progress.md
+docs/roadmap.md
+
+# Temporary files
+tmp/
