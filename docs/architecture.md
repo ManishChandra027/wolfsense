@@ -60,10 +60,28 @@ The registration rate limiter uses the library's expiring in-memory stores and r
 | `auth_refresh_token_history` | Resolve consumed credentials to the session to revoke on replay. | Lowercase hex SHA-256 digest as text primary key with a format check, indexed required session UUID FK with cascade delete, and required `consumed_at` timestamptz. Implemented. |
 | `email_verification_challenges` | Track email OTPs and persistent account limits. | UUID, indexed user FK with cascade delete, target email, HMAC digest, attempt count, last failed timestamp, and creation, expiry, consumption, and invalidation timestamps. A partial unique index allows at most one outstanding challenge per user. Implemented. |
 | `password_reset_challenges` | Track recovery OTPs, temporary reset credentials, and persistent recovery limits. | UUID, indexed user FK with cascade delete, target email, OTP HMAC, attempts and last failure, creation and expiry, OTP verification timestamp, unique reset digest and expiry, consumption and invalidation. A partial unique index allows one outstanding challenge per user. Implemented. |
-| `monitors` | Store a user's monitoring configuration. | ID, owner via `user_id`, name, target URL, check interval, active or paused state, created and updated timestamps. A user can own many monitors. |
-| `monitor_checks` | Store each monitor's check results for history and analytics. | ID, `monitor_id`, check timestamp, outcome, nullable HTTP status and response duration, and an optional safe failure category. A monitor can have many checks. |
+| `monitors` | Store a user's monitoring configuration. | Generated UUID, required owner UUID with cascade delete, name, target URL, interval, enabled or paused state, and creation and update timestamps. Implemented by the seventh migration. |
+| `monitor_checks` | Store each monitor's check results for history and analytics. | ID, `monitor_id`, check timestamp, outcome, nullable HTTP status and response duration, and an optional safe failure category. Planned. |
 
-Monitor entities remain planned. Their migrations will establish concrete types, constraints, and indexes when those features are implemented.
+## Monitor configuration
+
+`users` to `monitors` is one-to-many. The UUID foreign key requires an existing owner and cascades on owner deletion. The B-tree on `(user_id, created_at DESC, id DESC)` supports a future owner-scoped listing ordered by newest creation time, with `id` as a stable tie-breaker. PostgreSQL indexes the referenced primary key and leaves indexing the referencing column to the schema author. The owner prefix also supports finding monitors during a user deletion. [PostgreSQL foreign keys](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK) · [Indexes and ordering](https://www.postgresql.org/docs/18/indexes-ordering.html)
+
+`monitors_name_trimmed_check` rejects empty names and whitespace at either edge. The `varchar(100)` type bounds the stored name. `monitors_target_url_length_check` bounds the stored URL to 1–2048 characters. `monitors_target_url_scheme_check` checks the HTTP or HTTPS prefix case-insensitively. `monitors_interval_seconds_check` accepts 60, 300, 900, 1800, and 3600 seconds. The default is 300. New monitors are enabled, and future scheduler queries must select enabled monitors only. Availability will be derived from check results. Future updates set `updated_at` explicitly.
+
+Names and target URLs can repeat per owner and across accounts. Distinct monitors can represent different configurations or purposes. Introduce per-user limits and abuse controls with creation. V1 starts with GET requests to public HTTP and HTTPS targets at fixed intervals, which express desired frequency.
+
+Monitor routes must require `requireAuth` and `requireVerifiedUser` and use the existing CSRF protection on unsafe methods. Derive `user_id` from the authenticated identity. Every user-facing query must scope by that user ID, including UUID-based reads, updates, and deletes.
+
+### Outbound request requirements
+
+The database checks stored string length and scheme prefix. Before enabling outbound monitoring, the API and check engine must enforce the following:
+
+- Parse and canonicalize the URL, restrict schemes to HTTP and HTTPS, reject embedded credentials, and enforce a destination port policy.
+- Check DNS results for both IPv4 and IPv6 and reject private, loopback, link-local, reserved, and other non-public destinations. Verify the destination at connection time to prevent DNS rebinding.
+- Restrict redirects or repeat validation for each redirect destination. Bound request duration and resource consumption. Keep application cookies and credentials out of check requests.
+
+The migration runs through the existing locked, transactional CLI as a separate deployment step. Rolling back the seventh migration removes the monitor table, its indexes, and saved monitor data. [Monitor schema and test instructions](../README.md#monitor-database-foundation)
 
 ## Login and session creation
 

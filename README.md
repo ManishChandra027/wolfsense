@@ -529,6 +529,33 @@ Keep schema changes in small, descriptive migrations with appropriate constraint
 - For permission errors, check that the local application role owns the development database and can create objects in `public`.
 - For lock or migration order errors, check for another running migration and compare the recorded history with the migration files before retrying. Keep order checks and locking enabled.
 
+## Monitor database foundation
+
+The seventh migration creates `public.monitors`. Each user can own multiple monitors. Deleting an owner cascades to that user's monitors.
+
+| Column | PostgreSQL type | Constraint or default |
+| --- | --- | --- |
+| `id` | `uuid` | Primary key, defaults to `gen_random_uuid()` |
+| `user_id` | `uuid` | Required, references `users.id` with `ON DELETE CASCADE` |
+| `name` | `varchar(100)` | Required, 1–100 characters without leading or trailing whitespace |
+| `target_url` | `text` | Required, 1–2048 characters, begins with `http://` or `https://` |
+| `interval_seconds` | `integer` | Required, accepts 60, 300, 900, 1800, or 3600, defaults to 300 |
+| `is_active` | `boolean` | Required, defaults to `true` |
+| `created_at` | `timestamptz` | Required, defaults to `CURRENT_TIMESTAMP` |
+| `updated_at` | `timestamptz` | Required, defaults to `CURRENT_TIMESTAMP`, maintained explicitly by future updates |
+
+The owner-first index on `(user_id, created_at DESC, id DESC)` supports ordered pages and finds child rows during owner deletion. UUID order breaks creation-time ties. Monitor names and URLs can repeat within or across accounts. [PostgreSQL foreign keys and referencing indexes](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK)
+
+V1 plans GET availability checks for public HTTP and HTTPS targets. Supported intervals are 1, 5, 15, 30, and 60 minutes, with 5 minutes as the default. Intervals express the desired frequency. `is_active` enables or pauses scheduling, and paused monitors must be excluded from scheduled checks. Recorded check results will determine availability.
+
+Run `npm run migrate:up` from `server/` to apply pending migrations. The CLI uses the base database configuration and runs separately from server startup. When this migration is the latest applied change, `npm run migrate:down` deletes the monitor table, indexes, and monitor rows. The account and authentication schema retains its prior state.
+
+Future monitor APIs must use the authenticated, verified account as the owner and enforce owner scoping on every operation. Unsafe methods use the existing CSRF protection. Per-user limits, URL parsing, and outbound destination controls are described in the [monitor architecture](docs/architecture.md#monitor-configuration).
+
+To verify the migration lifecycle, run `node tests/monitors.live.js` from `server/` with `NODE_ENV=test`, an explicit `DATABASE_URL` for a fresh disposable database named `wolfsense_monitors_test` on `127.0.0.1`, and `WOLFSENSE_MONITORS_TEST_PORT` set to its port. The script checks database identity and emptiness before applying migrations. It creates and deletes test data and rolls back the monitor migration. The ordinary `npm test` suite runs independently of PostgreSQL.
+
+Task 15 passed all 180 automated backend tests on Node.js 24. Disposable PostgreSQL 18.7 verified the seven migrations in order, monitor defaults and constraints, duplicate target URLs, deterministic owner-scoped pagination, cascade deletion, and rollback and reapplication with existing auth records preserved. The session lifecycle, email verification, and password reset live suites also passed against fresh databases with all seven migrations.
+
 ## Documentation
 
 - [Roadmap](docs/roadmap.md)
