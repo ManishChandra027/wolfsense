@@ -73,7 +73,7 @@ The lowest checked normal-text contrast was 5.19:1 in light and 4.88:1 in dark. 
 | `StatusBadge` | Text children or an `aria-label` as a text fallback. `variant` is `success`, `danger`, `warning`, `info`, or `neutral`. |
 | `ThemeSwitcher` | A native radio group for Light, Dark, and System inside `ThemeProvider`. |
 
-Authentication pages use `AuthFormShell` for the centered, responsive form card and reuse `FormField` for labels and error relationships. OTPs use one text field with a numeric keyboard hint and one-time-code autocomplete, so leading zeros and full-code paste work. Submit buttons display their current action while busy. Field and form errors stay with the form, and success notices use the root toaster.
+`AuthLayout` centers forms and owns the shared header. `AuthFormShell` supplies the card, heading, and form-specific description. Forms reuse `FormField` for labels and error relationships. OTPs use one text field with a numeric keyboard hint and one-time-code autocomplete, so leading zeros and full-code paste work. Submit buttons display their current action while busy. Field and form errors stay with the form, and success notices use the root toaster.
 
 ## Theme and notifications
 
@@ -81,9 +81,11 @@ The head loads the same-origin `theme-init.js` before the React module. It sets 
 
 The one root Sonner toaster uses the resolved theme and appears at the bottom right. Call `toast.success(message)`, `toast.error(message)`, `toast.info(message)`, or `toast.warning(message)` when a feature needs feedback. Pass a short, safe user-facing message and leave API error normalization separate. Sonner provides a labeled dismiss button and a live announcement region. [Sonner Toaster](https://sonner.emilkowal.ski/toaster)
 
-## Planned dashboard navigation
+## Dashboard navigation
 
 - **V1** — Overview, Monitors, Analytics, Settings
 - **Future modules** — Incidents, Alerts, Status Pages, Deployments, Infrastructure, Logs, Integrations, AI Assistant
 
-When future user-facing modules appear in navigation, use centralized navigation configuration and one reusable Coming Soon page for unfinished modules. Add dashboard pages for user-facing functionality only.
+Group navigation under Workspace, Platform, and Preferences. Use the same WolfSense brand in all layouts. Show the current item with the semantic success surface and expose `aria-current="page"`. Label unfinished destinations as Planned and route them to the shared Coming Soon card. Overview displays the confirmed name and a link to Monitors.
+
+At 1024px and above, use a 248px sidebar, a 64px collapsed rail with accessible link labels, and a 64px header. The sidebar scrolls independently. Give dashboard content 16px inline padding at phone widths and 24px from 640px. Below 1024px, use a labeled modal navigation drawer. The close button receives initial focus, background interactions are blocked, and dismissal restores focus to the opener. On smaller headers, the theme radios use icons and keep their accessible labels. The account disclosure shows the full name and email with wrapping.

@@ -1,0 +1,53 @@
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
+import Loader from '../components/common/Loader.jsx';
+import DashboardHeader from '../components/layout/DashboardHeader.jsx';
+import MobileSidebar from '../components/layout/MobileSidebar.jsx';
+import Sidebar from '../components/layout/Sidebar.jsx';
+
+export default function DashboardLayout() {
+  const { pathname } = useLocation();
+  const [collapsed, setCollapsed] = useState(false);
+  const drawerId = useId();
+  const dialogRef = useRef(null);
+  const menuButtonRef = useRef(null);
+  const mainRef = useRef(null);
+
+  useEffect(() => {
+    if (dialogRef.current.open) dialogRef.current.close();
+  }, [pathname]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia?.('(min-width: 64rem)');
+    function closeOnDesktop(event) {
+      if (event.matches && dialogRef.current?.open) dialogRef.current.close();
+    }
+    desktop?.addEventListener('change', closeOnDesktop);
+    return () => desktop?.removeEventListener('change', closeOnDesktop);
+  }, []);
+
+  function restoreDrawerFocus() {
+    // If the viewport switched to desktop, the mobile toggle is hidden.
+    const target = window.matchMedia?.('(min-width: 64rem)').matches ? mainRef.current : menuButtonRef.current;
+    target?.focus();
+  }
+
+  return (
+    <div className="flex min-h-dvh">
+      <a href="#dashboard-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-20 focus:rounded-md focus:bg-surface focus:p-3">
+        Skip to content
+      </a>
+      <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)} />
+      <div className="min-w-0 flex-1">
+        <DashboardHeader pathname={pathname} drawerId={drawerId} menuButtonRef={menuButtonRef}
+          onOpenNavigation={() => dialogRef.current.showModal()} />
+        <main ref={mainRef} id="dashboard-content" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+          <Suspense fallback={<Loader label="Loading page" />}>
+            <Outlet />
+          </Suspense>
+        </main>
+      </div>
+      <MobileSidebar id={drawerId} dialogRef={dialogRef} onClose={restoreDrawerFocus} />
+    </div>
+  );
+}

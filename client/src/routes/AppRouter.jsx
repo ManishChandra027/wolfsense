@@ -1,33 +1,50 @@
+import { lazy } from 'react';
 import { Route, Routes } from 'react-router-dom';
-import Dashboard from '../pages/Dashboard.jsx';
-import ForgotPassword from '../pages/ForgotPassword.jsx';
+import { dashboardPath, plannedModules } from '../config/navigation.js';
+import AuthLayout from '../layouts/AuthLayout.jsx';
+import DashboardLayout from '../layouts/DashboardLayout.jsx';
+import MainLayout from '../layouts/MainLayout.jsx';
 import Home from '../pages/Home.jsx';
-import Login from '../pages/Login.jsx';
 import NotFound from '../pages/NotFound.jsx';
-import ResetPassword from '../pages/ResetPassword.jsx';
-import Signup from '../pages/Signup.jsx';
-import VerifyEmail from '../pages/VerifyEmail.jsx';
-import VerifyResetOtp from '../pages/VerifyResetOtp.jsx';
 import AuthGuard from './AuthGuard.jsx';
+
+const Login = lazy(() => import('../pages/Login.jsx'));
+const Signup = lazy(() => import('../pages/Signup.jsx'));
+const VerifyEmail = lazy(() => import('../pages/VerifyEmail.jsx'));
+const ForgotPassword = lazy(() => import('../pages/ForgotPassword.jsx'));
+const VerifyResetOtp = lazy(() => import('../pages/VerifyResetOtp.jsx'));
+const ResetPassword = lazy(() => import('../pages/ResetPassword.jsx'));
+const Dashboard = lazy(() => import('../pages/Dashboard.jsx'));
+const ComingSoon = lazy(() => import('../pages/ComingSoon.jsx'));
 
 export default function AppRouter() {
   return (
     <Routes>
-      <Route path="/" element={<Home />} />
-      <Route element={<AuthGuard access="guest" />}>
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
+      <Route element={<MainLayout />}>
+        <Route path="/" element={<Home />} />
+        <Route path="*" element={<NotFound />} />
       </Route>
-      <Route path="/forgot-password" element={<ForgotPassword />} />
-      <Route path="/verify-reset-otp" element={<VerifyResetOtp />} />
-      <Route path="/reset-password" element={<ResetPassword />} />
-      <Route element={<AuthGuard access="unverified" />}>
-        <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route element={<AuthLayout />}>
+        <Route element={<AuthGuard access="guest" />}>
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+        </Route>
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/verify-reset-otp" element={<VerifyResetOtp />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route element={<AuthGuard access="unverified" />}>
+          <Route path="/verify-email" element={<VerifyEmail />} />
+        </Route>
       </Route>
       <Route element={<AuthGuard access="verified" />}>
-        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path={dashboardPath} element={<DashboardLayout />}>
+          <Route index element={<Dashboard />} />
+          {plannedModules.map((module) => (
+            <Route key={module.path} path={module.path} element={<ComingSoon module={module} />} />
+          ))}
+          <Route path="*" element={<NotFound returnPath={dashboardPath} returnLabel="Back to Overview" />} />
+        </Route>
       </Route>
-      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }

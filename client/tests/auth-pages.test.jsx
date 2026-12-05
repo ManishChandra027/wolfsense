@@ -58,6 +58,7 @@ afterEach(() => {
 it('validates confirmation before sending signup and posts only the backend payload', async () => {
   handlers['/auth/register'] = () => success({ user: unverified });
   open('/signup');
+  await heading('Create an account');
   await user.type(screen.getByRole('textbox', { name: 'Full name' }), '  Example Developer  ');
   await user.type(screen.getByRole('textbox', { name: 'Email address' }), 'EXAMPLE@EXAMPLE.TEST');
   await user.type(passwordField(), password);
@@ -76,10 +77,11 @@ it('validates confirmation before sending signup and posts only the backend payl
   expect(localStorage.length).toBe(0);
 });
 
-it.each([[verified, 'Dashboard'], [unverified, 'Verify your email']])(
+it.each([[verified, 'Overview'], [unverified, 'Verify your email']])(
   'signs in and routes the returned user to %s', async (account, destination) => {
     handlers['/auth/login'] = () => success({ user: account });
     open('/login');
+    await heading('Sign in');
     await user.type(screen.getByRole('textbox', { name: 'Email address' }), account.email);
     await user.type(passwordField(), ' short ');
     await user.click(screen.getByRole('button', { name: 'Show password' }));
@@ -99,6 +101,7 @@ it('handles invalid login and keeps duplicate submissions from reaching the API'
   const pending = Promise.withResolvers();
   handlers['/auth/login'] = () => pending.promise;
   open('/login');
+  await heading('Sign in');
   await user.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(calls).toHaveLength(0);
   await user.type(screen.getByRole('textbox', { name: 'Email address' }), verified.email);
@@ -118,6 +121,7 @@ it('maps safe API field errors to the corresponding input', async () => {
     { field: 'email', message: 'Use a valid address.' },
   ]);
   open('/login');
+  await heading('Sign in');
   const email = screen.getByRole('textbox', { name: 'Email address' });
   await user.type(email, verified.email);
   await user.type(passwordField(), 'a password');
@@ -131,7 +135,7 @@ it.each([
   [sessionUnavailable(), 'Session unavailable'],
   [sessionEnded(), 'Sign in'],
   [sessionAuthenticated(unverified), 'Verify your email'],
-  [sessionAuthenticated(verified), 'Dashboard'],
+  [sessionAuthenticated(verified), 'Overview'],
 ])('guards dashboard for store state %s', async (action, title) => {
   open('/dashboard', action);
   expect(await heading(title)).toBeVisible();
@@ -140,13 +144,14 @@ it.each([
 
 it('redirects a verified user away from the signup route', async () => {
   open('/signup', sessionAuthenticated(verified));
-  expect(await heading('Dashboard')).toBeVisible();
+  expect(await heading('Overview')).toBeVisible();
 });
 
 it('sends a verification code explicitly, starts cooldown and verifies a leading-zero OTP', async () => {
   handlers['/auth/send-verification-otp'] = () => success({ expiresIn: 600, resendAfter: 60 });
   handlers['/auth/verify-email'] = () => success({ user: verified });
   open('/verify-email', sessionAuthenticated(unverified));
+  await heading('Verify your email');
   expect(calls).toHaveLength(0);
   await user.click(screen.getByRole('button', { name: 'Send verification code' }));
   expect(await screen.findByRole('button', { name: /Resend in \d+s/ })).toBeDisabled();
@@ -156,7 +161,7 @@ it('sends a verification code explicitly, starts cooldown and verifies a leading
   await user.click(code);
   await user.paste('012345');
   await user.click(screen.getByRole('button', { name: 'Verify email' }));
-  await heading('Dashboard');
+  await heading('Overview');
   expect(calls.find(({ url }) => url === '/auth/verify-email').payload).toEqual({ otp: '012345' });
   expect(store.getState().auth.user).toEqual(verified);
 });
@@ -165,6 +170,7 @@ it('shows the generic recovery response and exchanges a reset code without stori
   handlers['/auth/forgot-password'] = () => success(undefined, recoveryMessage);
   handlers['/auth/verify-reset-otp'] = () => success({ expiresIn: 599 });
   open('/forgot-password');
+  await heading('Forgot password?');
   await user.type(screen.getByRole('textbox', { name: 'Email address' }), 'EXAMPLE@EXAMPLE.TEST');
   await user.click(screen.getByRole('button', { name: 'Request reset code' }));
   await heading('Verify reset code');
@@ -191,6 +197,7 @@ it.each([true, false])('submits reset directly and handles the backend result, s
     ? success(undefined, 'Password reset successfully. Sign in with your new password.')
     : rejected(401, 'INVALID_RESET_CREDENTIAL', 'Reset credential is invalid or expired.');
   open('/reset-password');
+  await heading('Set a new password');
   await user.type(passwordField('New password'), password);
   await user.type(passwordField('Confirm new password'), password);
   await user.click(screen.getByRole('button', { name: 'Reset password' }));
@@ -207,6 +214,8 @@ it.each([true, false])('submits reset directly and handles the backend result, s
 it('leaves the verified page and session available after failed logout, then allows a retry', async () => {
   handlers['/auth/logout'] = () => rejected(500, 'INTERNAL_SERVER_ERROR', 'Internal server error');
   open('/dashboard', sessionAuthenticated(verified));
+  await heading('Overview');
+  await user.click(screen.getByLabelText('Account menu'));
   await user.click(screen.getByRole('button', { name: 'Sign out' }));
   expect(await screen.findByText('Internal server error')).toBeVisible();
   expect(store.getState().auth.user).toEqual(verified);

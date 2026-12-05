@@ -64,6 +64,9 @@ it('renders a fallback for unknown routes and lets a keyboard user return home',
   expect(screen.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   const back = screen.getByRole('link', { name: 'Back to WolfSense' });
   await user.tab();
+  expect(screen.getByRole('link', { name: 'WolfSense home' })).toHaveFocus();
+  await user.tab();
+  await user.tab();
   expect(back).toHaveFocus();
   await user.keyboard('{Enter}');
   expect(screen.getByRole('heading', { name: 'WolfSense' })).toBeVisible();

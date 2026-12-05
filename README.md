@@ -47,7 +47,7 @@ Later versions plan to introduce Redis, BullMQ, Socket.IO, Docker, Docker Compos
 
 ## Development status
 
-WolfSense is in V1 development. The Express backend includes registration, database-backed sessions, email verification, password recovery, HTTP liveness, and PostgreSQL readiness. The React client integrates those authentication flows and opens a minimal dashboard for verified accounts.
+WolfSense is in V1 development. The Express backend includes registration, database-backed sessions, email verification, password recovery, HTTP liveness, and PostgreSQL readiness. The React client integrates those authentication flows and opens a responsive workspace for verified accounts.
 
 ## Run the frontend
 
@@ -91,7 +91,8 @@ Task 12 verified a clean install, lint, production build, 39 client tests, and 1
 | `/signup`, `/login` | Account creation and sign-in forms |
 | `/verify-email` | An authenticated, unverified account can request and confirm a code |
 | `/forgot-password`, `/verify-reset-otp`, `/reset-password` | Public recovery pages for requesting a code, exchanging it, and setting a new password |
-| `/dashboard` | Verified accounts can view their public account details and sign out |
+| `/dashboard` | Verified workspace with Overview, grouped navigation, account details, and sign-out |
+| `/dashboard/*` | Protected module pages share the dashboard shell and have their own Not Found view |
 
 Use the shared Axios instance with paths such as `api.get('/health')`. It uses the relative `/api/v1` base, credentials, a 20-second timeout, and the CSRF header on POST, PUT, PATCH, and DELETE. The error helper preserves safe backend messages, status, code, request ID, validation details, and `Retry-After` seconds. Connection failures, timeouts, cancellations, and unexpected errors are separate outcomes. Rejected requests still reject so the caller can decide how to present them.
 
@@ -117,6 +118,18 @@ An origin-wide Web Lock serializes refresh and other cookie-changing actions. In
 Signup and successful password reset return users to sign-in. Recovery exchanges the entered email and code for a scoped HttpOnly cookie. The reset page can reload while that cookie is valid. Its expiry hint is advisory and the server decides whether the cookie can be used. Local auth requires the six migrations, an access-token signing secret, and the trusted localhost origin. Email verification and recovery also need an OTP HMAC secret and SMTP settings. [Backend setup](#run-the-backend)
 
 Task 13 added 33 client tests for the auth screens, route guards, public state, and session concurrency. Live checks used Vite, Express, and a disposable PostgreSQL database with all six migrations. API checks covered signup, verification, password recovery, reset revocation, and sign-out with fake mail. Two Chromium tabs recovered expired access with one refresh request and returned to sign-in after logout in one tab. Chromium also checked the sign-in form, session restoration on reload, light desktop and dark mobile rendering, and the retry state with Express offline. Live SMTP provider verification is pending.
+
+### Application layouts and dashboard navigation
+
+`MainLayout` gives Home and the public fallback a shared header and account links based on the confirmed session. `AuthLayout` supplies the brand, theme switcher, and form width for authentication and session status screens. The existing verified-account guard wraps `DashboardLayout` and its index, module, and wildcard routes.
+
+Overview links to Monitors. Monitors, Analytics, Settings, and the future Platform modules use one Coming Soon page with their status and descriptions from `client/src/config/navigation.js`. The workspace uses a 248px sidebar at widths of 1024px and above. Collapse reduces it to a 64px icon rail. At narrower widths, the same navigation opens in a modal drawer. Escape, the close button, and following a link dismiss it and restore focus. The account menu links to Settings and uses the existing server-backed sign-out.
+
+Authentication pages, Overview, and Coming Soon load on demand. The existing session bootstrap stays in the entry bundle, and the layout stays mounted while its child page loads. [Layout architecture](docs/architecture.md#application-layouts)
+
+The production JavaScript entry fell from 525.85 kB to 414.33 kB after splitting routes, or from 167.30 kB to 134.51 kB gzipped. The eight page chunks are 0.88–1.95 kB each. The forms share a 120.68 kB lazy validation chunk and Overview and Coming Soon share a 0.57 kB badge chunk. The build completed without the previous Vite size warning.
+
+Task 14 passed a clean client install, ESLint, 85 frontend tests, the production build, and 180 backend regression tests on Node.js 24. Chromium verification covered 1440px, 1024px, 768px, and 375px. It used the real Express API through Vite, a disposable PostgreSQL database, and fake mail to verify the test account. Checks included light and dark layouts, sidebar collapse, drawer keyboard focus and dismissal, direct nested URLs, session restoration on reload, long account details, and logout.
 
 ## Set up PostgreSQL on Windows
 

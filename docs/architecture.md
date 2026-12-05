@@ -127,6 +127,8 @@ The independent `client/` npm package uses the Vite React JavaScript template an
 | `src/features/auth/` | In-memory auth state, session bootstrap, and coordinated session changes |
 | `src/lib/` | Same-origin Axios instance and UI-independent error normalization |
 | `src/pages/`, `src/routes/` | Page components, declarative route definitions, and session guards |
+| `src/layouts/`, `src/components/layout/` | Public, auth, and dashboard shells, shared brand, header, and navigation controls |
+| `src/config/navigation.js` | Dashboard link groups, module availability, paths, and page titles |
 | `src/components/common/` | Shared native controls, surfaces, indicators, and theme switcher |
 | `src/components/auth/` | Shared form layout, fields, errors, and sign-out control |
 | `src/services/`, `src/validations/` | Auth endpoint contracts, public response parsing, and form schemas |
@@ -145,7 +147,15 @@ The session coordinator shares one restoration promise per tab and generation. T
 
 Before sending a rotation request, the client writes a one-bit interlock to local storage. A conclusive response clears it. Following an ambiguous response or a closed tab, a later holder checks access and avoids rotating while the marker remains. An explicit successful session change clears the marker. Without a browser-provided origin lock and shared storage, the coordinator serializes explicit actions within the tab and requires sign-in when access expires. BroadcastChannel notifications contain only a change signal and cause a backend recheck. Tabs without it learn about changes when they restore or use the session.
 
-Task 14 adds application layouts and protected dashboard navigation. [Frontend routes and local configuration](../README.md#frontend-authentication-integration)
+[Frontend routes and local configuration](../README.md#frontend-authentication-integration)
+
+### Application layouts
+
+`AppRouter` uses nested React Router routes and outlets. The public branch renders `MainLayout` with Home or the global fallback. Auth pages share `AuthLayout` and put their headings and controls in `AuthFormShell`. Guest and unverified guards render any status cards inside that layout. The verified guard supplies the auth layout for status screens before it mounts the dashboard branch.
+
+The dashboard index renders Overview. Child routes come from the planned entries in `navigation.js`, and each uses the same Coming Soon component. An unknown dashboard subpath renders Not Found within the verified dashboard branch. The config also supplies the page title and both navigation variants, with exact active matching for the index. Sidebar collapse state lives in the layout and lasts for the current dashboard visit. Below the desktop breakpoint, a native modal dialog contains the navigation and restores focus after dismissal. [Native modal dialog](https://developer.mozilla.org/en-US/docs/Web/API/HTMLDialogElement/showModal)
+
+The route modules use `React.lazy`. Suspense boundaries sit around the auth and dashboard outlets so the shell, store, and theme remain available during child-page transitions. The shared Loader announces a pending page module. Public Home and the small Not Found component load with the entry. [React route component loading](https://react.dev/reference/react/lazy)
 
 ## Later versions
 
