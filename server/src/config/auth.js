@@ -7,8 +7,7 @@ export const authPolicy = {
   csrfHeader: 'X-CSRF-Protection',
 };
 
-export const emailVerificationPolicy = {
-  purpose: 'email_verification',
+const otpDefaults = {
   otpLength: 6,
   lifetimeSeconds: 10 * 60,
   resendCooldownSeconds: 60,
@@ -17,4 +16,17 @@ export const emailVerificationPolicy = {
   maxChallengeAttempts: 5,
   accountAttemptWindowSeconds: 60 * 60,
   maxAccountAttempts: 10,
+};
+
+export const emailVerificationPolicy = {
+  ...otpDefaults,
+  purpose: 'email_verification',
+};
+
+export const passwordResetPolicy = {
+  ...otpDefaults,
+  purpose: 'password_reset',
+  resetTokenSeconds: 10 * 60,
+  resetTokenBytes: 32,
+  minimumForgotResponseMs: 250,
 };

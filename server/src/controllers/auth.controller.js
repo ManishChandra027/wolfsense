@@ -1,7 +1,10 @@
 import { loginUser, logoutSession, refreshSession, registerUser } from '../services/auth.service.js';
 import { requestEmailVerification, verifyEmailCode } from '../services/email-verification.service.js';
+import { exchangePasswordResetOtp, requestPasswordReset, resetPassword } from '../services/password-reset.service.js';
 import { ApiError } from '../utils/ApiError.js';
-import { accessCookie, clearAuthCookies, refreshCookie, setAuthCookies } from '../utils/authCookies.js';
+import {
+  accessCookie, clearAuthCookies, passwordResetCookie, refreshCookie, setAuthCookies, setPasswordResetCookie,
+} from '../utils/authCookies.js';
 
 export async function register(request, response) {
   const user = await registerUser(request.body);
@@ -68,5 +71,42 @@ export async function verifyEmail(request, response) {
     success: true,
     message: alreadyVerified ? 'Email is already verified.' : 'Email verified successfully.',
     data: { user },
+  });
+}
+
+export async function forgotPassword(request, response) {
+  const event = await requestPasswordReset(request.body.email);
+  if (event) request.log.warn({ event }, 'Password recovery delivery failed');
+
+  response.status(202).json({
+    success: true,
+    message: 'If an account exists for this email, a password reset code will be sent.',
+  });
+}
+
+export async function verifyResetOtp(request, response) {
+  const { token, expiresAt } = await exchangePasswordResetOtp(request.body);
+  const expiresIn = setPasswordResetCookie(response, token, expiresAt);
+  if (!expiresIn) throw new ApiError(401, 'Reset credential is invalid or expired.', 'INVALID_RESET_CREDENTIAL');
+
+  response.status(200).json({
+    success: true,
+    message: 'Code verified. You can now reset your password.',
+    data: { expiresIn },
+  });
+}
+
+export async function submitPasswordReset(request, response) {
+  const { notificationFailed } = await resetPassword({
+    token: request.cookies[passwordResetCookie.name],
+    newPassword: request.body.newPassword,
+  });
+  if (notificationFailed) request.log.warn({ event: 'password_changed_notification_failed' }, 'Password change notification failed');
+
+  response.clearCookie(passwordResetCookie.name, passwordResetCookie.options);
+  clearAuthCookies(response);
+  response.status(200).json({
+    success: true,
+    message: 'Password reset successfully. Sign in with your new password.',
   });
 }

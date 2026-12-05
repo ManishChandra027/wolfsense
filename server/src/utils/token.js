@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { authPolicy } from '../config/auth.js';
+import { authPolicy, passwordResetPolicy } from '../config/auth.js';
 import { env } from '../config/env.js';
 import { ApiError } from './ApiError.js';
 
@@ -55,15 +55,32 @@ export function verifyAccessToken(token) {
   return { userId: claims.sub, sessionId: claims.sid };
 }
 
-export function hashRefreshToken(token) {
-  if (typeof token !== 'string' || token.length !== 43 || !/^[A-Za-z0-9_-]+$/.test(token)) return null;
+function hashOpaqueToken(token, bytes) {
+  if (typeof token !== 'string' || token.length !== Math.ceil(bytes * 4 / 3) ||
+      !/^[A-Za-z0-9_-]+$/.test(token)) return null;
   // Reject alternate encodings with nonzero padding bits.
   if (Buffer.from(token, 'base64url').toString('base64url') !== token) return null;
 
   return createHash('sha256').update(token).digest('hex');
 }
 
+function createOpaqueToken(bytes) {
+  const token = randomBytes(bytes).toString('base64url');
+  return { token, hash: hashOpaqueToken(token, bytes) };
+}
+
+export function hashRefreshToken(token) {
+  return hashOpaqueToken(token, 32);
+}
+
 export function createRefreshToken() {
-  const token = randomBytes(32).toString('base64url');
-  return { token, hash: hashRefreshToken(token) };
+  return createOpaqueToken(32);
+}
+
+export function hashResetToken(token) {
+  return hashOpaqueToken(token, passwordResetPolicy.resetTokenBytes);
+}
+
+export function createResetToken() {
+  return createOpaqueToken(passwordResetPolicy.resetTokenBytes);
 }

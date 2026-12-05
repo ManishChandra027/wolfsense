@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { emailVerificationPolicy } from '../config/auth.js';
+import { emailVerificationPolicy, passwordResetPolicy } from '../config/auth.js';
 import { validateBody } from '../middleware/validate-body.middleware.js';
 
 const minPasswordLength = 15;
@@ -43,9 +43,29 @@ export const validateLogin = validateBody(loginSchema, {
 
 export const validateVerificationRequest = validateBody(z.strictObject({}).default({}), {});
 
+function otpSchema(length) {
+  return z.string().length(length).regex(/^[0-9]+$/);
+}
+
 const otpLength = emailVerificationPolicy.otpLength;
 export const validateVerificationCode = validateBody(z.strictObject({
-  otp: z.string().length(otpLength).regex(/^[0-9]+$/),
+  otp: otpSchema(otpLength),
 }), {
   otp: `Provide the ${otpLength}-digit verification code as a string`,
+});
+
+export const validateForgotPassword = validateBody(z.strictObject({ email: emailSchema }), { email: emailMessage });
+
+export const validateResetOtp = validateBody(z.strictObject({
+  email: emailSchema,
+  otp: otpSchema(passwordResetPolicy.otpLength),
+}), {
+  email: emailMessage,
+  otp: `Provide the ${passwordResetPolicy.otpLength}-digit reset code as a string`,
+});
+
+export const validateResetPassword = validateBody(z.strictObject({
+  newPassword: passwordSchema(minPasswordLength),
+}), {
+  newPassword: `Provide a valid Unicode password of ${minPasswordLength} to ${maxPasswordLength} characters`,
 });

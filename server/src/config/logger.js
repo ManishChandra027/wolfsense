@@ -2,9 +2,10 @@ import pino from 'pino';
 import { env } from './env.js';
 
 const sensitiveFields = [
-  'password', 'passwordHash', 'password_hash',
+  'password', 'newPassword', 'passwordHash', 'password_hash',
   'accessToken', 'access_token', 'refreshToken', 'refresh_token',
   'refreshTokenHash', 'refresh_token_hash', 'tokenHash', 'token_hash',
+  'passwordResetToken', 'resetToken', 'resetTokenHash', 'reset_token_hash',
   'ACCESS_TOKEN_SECRET', 'accessTokenSecret',
   'otp', 'otpHash', 'otp_hash', 'OTP_HMAC_SECRET', 'otpHmacSecret',
   'SMTP_USER', 'SMTP_PASS', 'smtpUser', 'smtpPass', 'mailText', 'mailHtml',

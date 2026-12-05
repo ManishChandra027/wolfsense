@@ -3,8 +3,8 @@ import { getPool } from '../db/index.js';
 const publicUserColumns = `u.id, u.full_name AS "fullName", u.email,
   (u.email_verified_at IS NOT NULL) AS "isEmailVerified"`;
 
-export async function insertAuthSession({ id, userId, refreshTokenHash, expiresAt }) {
-  const { rows } = await getPool().query(
+export async function insertAuthSession(client, { id, userId, refreshTokenHash, expiresAt }) {
+  const { rows } = await client.query(
     `INSERT INTO public.auth_sessions (id, user_id, refresh_token_hash, expires_at)
      VALUES ($1, $2, $3, $4)
      RETURNING id, expires_at AS "expiresAt"`,
@@ -12,6 +12,15 @@ export async function insertAuthSession({ id, userId, refreshTokenHash, expiresA
   );
 
   return rows[0];
+}
+
+export async function revokeUserSessions(client, userId) {
+  await client.query(
+    `UPDATE public.auth_sessions
+     SET revoked_at = clock_timestamp(), updated_at = clock_timestamp()
+     WHERE user_id = $1 AND revoked_at IS NULL`,
+    [userId],
+  );
 }
 
 export async function findActiveSession(sessionId, userId) {

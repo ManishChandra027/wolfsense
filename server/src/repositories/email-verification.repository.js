@@ -9,11 +9,6 @@ export async function lockVerificationUser(client, userId) {
   return user;
 }
 
-export async function readVerificationTime(client) {
-  const { rows: [row] } = await client.query('SELECT clock_timestamp() AS now');
-  return row.now;
-}
-
 export async function findRecentSends(client, userId, cutoff, limit) {
   const { rows } = await client.query(
     `SELECT id, otp_hash AS "otpHash", created_at AS "createdAt"

@@ -14,14 +14,28 @@ export async function insertUser({ fullName, email, passwordHash }) {
 
 export async function findUserForLogin(email) {
   const { rows } = await getPool().query(
-    `SELECT id, full_name AS "fullName", email, password_hash AS "passwordHash",
-            email_verified_at AS "emailVerifiedAt"
-     FROM public.users
-     WHERE email = $1`,
+    `SELECT id, password_hash AS "passwordHash" FROM public.users WHERE email = $1`,
     [email],
   );
 
   return rows[0];
+}
+
+export async function lockUserForLogin(client, userId) {
+  const { rows: [user] } = await client.query(
+    `SELECT id, full_name AS "fullName", email, password_hash AS "passwordHash",
+            email_verified_at AS "emailVerifiedAt"
+     FROM public.users WHERE id = $1 FOR NO KEY UPDATE`,
+    [userId],
+  );
+  return user;
+}
+
+export async function updatePasswordHash(client, userId, passwordHash) {
+  await client.query(
+    'UPDATE public.users SET password_hash = $2, updated_at = clock_timestamp() WHERE id = $1',
+    [userId, passwordHash],
+  );
 }
 
 export async function markEmailVerified(client, userId, verifiedAt) {

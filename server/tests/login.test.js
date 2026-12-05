@@ -7,7 +7,9 @@ import { env } from '../src/config/env.js';
 import { loginLimits } from '../src/middleware/auth-rate-limit.middleware.js';
 import { hashPassword } from '../src/utils/password.js';
 
-const { query, logs } = vi.hoisted(() => ({ query: vi.fn(), logs: [] }));
+const { query, transactionQuery, connect, release, logs } = vi.hoisted(() => ({
+  query: vi.fn(), transactionQuery: vi.fn(), connect: vi.fn(), release: vi.fn(), logs: [],
+}));
 
 vi.mock('../src/config/env.js', async () => {
   const { randomBytes } = await import('node:crypto');
@@ -25,7 +27,7 @@ vi.mock('../src/config/logger.js', async (importOriginal) => {
   return { logger: createLogger('info', { write: (line) => logs.push(line) }) };
 });
 vi.mock('../src/db/index.js', () => ({
-  getPool: () => ({ query }),
+  getPool: () => ({ query, connect }),
   verifyDatabaseConnection: vi.fn(),
 }));
 
@@ -50,11 +52,17 @@ beforeAll(async () => {
 beforeEach(async () => {
   await loginLimits.ip.resetKey('127.0.0.1');
   await loginLimits.email.resetKey(credentials.email);
-  query.mockReset().mockImplementation(async (sql, [id, , , expiresAt]) => ({
-    rows: [sql.includes('INSERT INTO public.auth_sessions')
-      ? { id, expiresAt }
-      : { ...account, passwordHash }],
-  }));
+  query.mockReset().mockResolvedValue({ rows: [{ id: account.id, passwordHash }] });
+  transactionQuery.mockReset().mockImplementation(async (sql, values) => {
+    if (sql.includes('FOR NO KEY UPDATE')) return { rows: [{ ...account, passwordHash }] };
+    if (sql.includes('INSERT INTO public.auth_sessions')) {
+      const [id, , , expiresAt] = values;
+      return { rows: [{ id, expiresAt }] };
+    }
+    return { rows: [] };
+  });
+  release.mockReset();
+  connect.mockReset().mockResolvedValue({ query: transactionQuery, release });
   logs.length = 0;
 });
 
@@ -85,9 +93,13 @@ it('normalizes email, preserves the password, persists only the refresh hash, an
   expect(response.body).toEqual({
     success: true, message: 'Login successful.', data: { user: publicUser },
   });
-  expect(query).toHaveBeenCalledTimes(2);
+  expect(query).toHaveBeenCalledTimes(1);
   expect(query.mock.calls[0]).toEqual([expect.stringContaining('WHERE email = $1'), [credentials.email]]);
-  const [sql, [sid, userId, storedHash, expiresAt]] = query.mock.calls[1];
+  expect(transactionQuery.mock.calls[0]).toEqual(['BEGIN ISOLATION LEVEL READ COMMITTED']);
+  expect(transactionQuery.mock.calls[1]).toEqual([expect.stringContaining('FOR NO KEY UPDATE'), [account.id]]);
+  const [sql, [sid, userId, storedHash, expiresAt]] = transactionQuery.mock.calls[2];
+  expect(transactionQuery.mock.lastCall).toEqual(['COMMIT']);
+  expect(release).toHaveBeenCalledExactlyOnceWith(false);
   expect(sql).toContain('VALUES ($1, $2, $3, $4)');
   expect(userId).toBe(account.id);
   expect(expiresAt.getTime()).toBeGreaterThan(Date.now() + 604_790_000);
@@ -117,17 +129,18 @@ it('normalizes email, preserves the password, persists only the refresh hash, an
 });
 
 it('allows verified accounts and creates different sessions and refresh tokens on repeat login', async () => {
-  query.mockImplementation(async (sql, [id, , , expiresAt]) => ({
-    rows: [sql.includes('INSERT INTO public.auth_sessions')
-      ? { id, expiresAt }
-      : { ...account, passwordHash, emailVerifiedAt: new Date() }],
-  }));
+  const run = transactionQuery.getMockImplementation();
+  transactionQuery.mockImplementation(async (sql, values) => (
+    sql.includes('FOR NO KEY UPDATE')
+      ? { rows: [{ ...account, passwordHash, emailVerifiedAt: new Date() }] }
+      : run(sql, values)
+  ));
   const first = await post().send(credentials).expect(200);
   const second = await post().send(credentials).expect(200);
   expect(first.body.data.user).toEqual({ ...publicUser, isEmailVerified: true });
   expect(second.body.data.user).toEqual(first.body.data.user);
   expect(cookie(first, 'refreshToken').token).not.toBe(cookie(second, 'refreshToken').token);
-  const sessions = query.mock.calls.filter(([sql]) => sql.includes('INSERT')).map(([, values]) => values);
+  const sessions = transactionQuery.mock.calls.filter(([sql]) => sql.includes('INSERT')).map(([, values]) => values);
   expect(sessions).toHaveLength(2);
   expect(sessions[0][0]).not.toBe(sessions[1][0]);
   expect(sessions[0][2]).not.toBe(sessions[1][2]);
@@ -166,21 +179,38 @@ it.each(['https://app.example.test.attacker.test', 'null'])('rejects untrusted b
   expect(query).not.toHaveBeenCalled();
 });
 
-it.each(['lookup', 'persistence', 'signing'])('returns a safe 500 after a %s failure', async (stage) => {
+it.each(['lookup', 'persistence', 'signing', 'commit'])('returns a safe 500 after a %s failure', async (stage) => {
   const failure = new Error('raw private infrastructure error');
   if (stage === 'lookup') query.mockRejectedValueOnce(failure);
-  if (stage === 'persistence') {
-    query.mockResolvedValueOnce({ rows: [{ ...account, passwordHash }] }).mockRejectedValueOnce(failure);
+  if (stage === 'persistence' || stage === 'commit') {
+    const run = transactionQuery.getMockImplementation();
+    transactionQuery.mockImplementation(async (sql, values) => {
+      if (stage === 'commit' ? sql === 'COMMIT' : sql.includes('INSERT')) throw failure;
+      return run(sql, values);
+    });
   }
   const signer = stage === 'signing' ? vi.spyOn(jwt, 'sign').mockImplementationOnce(() => { throw failure; }) : null;
   try {
     const response = await post().send(credentials).expect(500);
     expectError(response, 'INTERNAL_SERVER_ERROR');
     expect(response.text + logs.join('')).not.toContain(failure.message);
-    expect(query).toHaveBeenCalledTimes(stage === 'persistence' ? 2 : 1);
+    expect(query).toHaveBeenCalledTimes(1);
+    if (stage !== 'lookup') expect(transactionQuery.mock.lastCall).toEqual(['ROLLBACK']);
   } finally {
     signer?.mockRestore();
   }
+});
+
+it('rejects the old password if the locked account hash has changed since verification', async () => {
+  transactionQuery.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({
+    rows: [{ ...account, passwordHash: await hashPassword('a different password') }],
+  });
+  expectError(await post().send(credentials).expect(401), 'INVALID_CREDENTIALS');
+  expect(transactionQuery.mock.calls).toEqual([
+    ['BEGIN ISOLATION LEVEL READ COMMITTED'],
+    [expect.stringContaining('FOR NO KEY UPDATE'), [account.id]],
+    ['ROLLBACK'],
+  ]);
 });
 
 it('throttles normalized email and the socket IP independently of registration and forwarded headers', async () => {

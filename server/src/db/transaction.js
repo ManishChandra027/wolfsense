@@ -1,5 +1,10 @@
 import { getPool } from './index.js';
 
+export async function readDatabaseTime(client) {
+  const { rows: [row] } = await client.query('SELECT clock_timestamp() AS now');
+  return row.now;
+}
+
 export async function withTransaction(work) {
   const client = await getPool().connect();
   let discardClient = false;

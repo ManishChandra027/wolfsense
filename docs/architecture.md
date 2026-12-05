@@ -59,6 +59,7 @@ The registration rate limiter uses the library's expiring in-memory stores and r
 | `auth_sessions` | Store independent login sessions. | UUID, indexed user FK with cascade delete, unique SHA-256 refresh digest, expiration and optional revocation, and created and updated timestamps. Implemented. |
 | `auth_refresh_token_history` | Resolve consumed credentials to the session to revoke on replay. | Lowercase hex SHA-256 digest as text primary key with a format check, indexed required session UUID FK with cascade delete, and required `consumed_at` timestamptz. Implemented. |
 | `email_verification_challenges` | Track email OTPs and persistent account limits. | UUID, indexed user FK with cascade delete, target email, HMAC digest, attempt count, last failed timestamp, and creation, expiry, consumption, and invalidation timestamps. A partial unique index allows at most one outstanding challenge per user. Implemented. |
+| `password_reset_challenges` | Track recovery OTPs, temporary reset credentials, and persistent recovery limits. | UUID, indexed user FK with cascade delete, target email, OTP HMAC, attempts and last failure, creation and expiry, OTP verification timestamp, unique reset digest and expiry, consumption and invalidation. A partial unique index allows one outstanding challenge per user. Implemented. |
 | `monitors` | Store a user's monitoring configuration. | ID, owner via `user_id`, name, target URL, check interval, active or paused state, created and updated timestamps. A user can own many monitors. |
 | `monitor_checks` | Store each monitor's check results for history and analytics. | ID, `monitor_id`, check timestamp, outcome, nullable HTTP status and response duration, and an optional safe failure category. A monitor can have many checks. |
 
@@ -68,7 +69,7 @@ Monitor entities remain planned. Their migrations will establish concrete types,
 
 The router checks the CSRF header, Origin, and Fetch Metadata, then applies process and socket-IP limits. Zod validates the login body and normalizes the email before the email limiter runs. The service loads the account's credential record, verifies with Argon2id, and uses a dummy hash when no account exists. Only verified credentials reach session creation.
 
-The service assigns a session UUID and creates the opaque refresh credential from 32 random bytes. It signs a 15-minute HS256 access token with the user and session IDs before attempting the session insert. The insert persists the user ID, the SHA-256 digest, and the seven-day expiration. This order keeps signing failures from creating sessions. Cookies are emitted only after persistence succeeds. A client that disconnects before receiving the cookies can leave an abandoned session record.
+The service verifies Argon2id before opening a transaction. It then locks the user row and checks that the current email and password hash still match the verified credentials. It signs a 15-minute HS256 access token with the user and session IDs and inserts the session on the same connection. The session stores the SHA-256 digest of an opaque refresh credential and its seven-day expiration. Cookies are emitted only after commit. A client that disconnects before receiving the cookies can leave an abandoned session record.
 
 The controller returns the same public user fields as registration and derives verification from the account's timestamp. Host-only HttpOnly cookies use SameSite=Lax and Secure in production. The JWT contains only identity, expiration, session, and issuer/audience claims. Login completion logs contain only the existing route metadata and safe error codes.
 
@@ -100,9 +101,21 @@ Verification locks the outstanding challenge after locking the user. An incorrec
 
 The challenge migration leaves the users schema and existing accounts intact. Its rollback removes only the challenge table. A future cleanup job can delete small batches of expired or terminal challenges after both the issuance time and latest failed-attempt time fall outside their respective 60-minute windows. Apply database migrations as a separate step before startup. [Setup and API contracts](../README.md#email-otp-verification)
 
+## Password recovery
+
+Recovery uses the existing CSRF middleware, independent process and socket-IP limits, and normalized email limits on the request and exchange routes. The forgot-password response is generic for account-specific outcomes. A 250 ms floor reduces small timing differences, while synchronous SMTP can still create an observable timing gap. A caller can consume recovery quota on a known address, and durable account-wide limits keep that impact time-bounded. [OWASP password recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)
+
+Issuance and OTP exchange share a `FOR NO KEY UPDATE` lock on the user row. They recheck the account email and use database time. Issuance replaces the outstanding challenge and commits before sending mail. A failed send can invalidate only its original outstanding challenge. OTPs use the existing HMAC key with the `password_reset` purpose and the challenge and user UUIDs. Exchange commits incorrect attempts or atomically marks the OTP verified and records the SHA-256 digest and expiry of an opaque 32-byte credential. The cookie is scoped to the password-reset endpoint and set after commit. Refresh and regular authentication use separate credentials.
+
+Password reset checks credential eligibility before paying the Argon2id cost. After hashing, the transaction locks the user row, locks and rechecks the credential, updates the password, consumes the credential, invalidates outstanding challenges, and revokes the account's sessions. Email verification status remains the current value. Failure rolls back these writes together. After commit, the service attempts a password-changed notification and the controller clears all three cookies.
+
+Login and reset both lock the user before writing sessions. Login that commits first creates a session that the reset subsequently revokes. Login that read the old hash before the reset and acquires the lock afterward fails the hash recheck. Refresh and logout lock individual session rows and leave the user row unlocked. Reset can therefore wait on an individual session lock without introducing a reverse session-to-user lock order. Session validation rejects revoked rows on subsequent requests. [PostgreSQL row locking](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS)
+
+The additive migration keeps prior auth tables and data in place. Rollback removes the recovery table and its pending credentials. A later bounded cleanup can remove expired, invalidated, or consumed challenges once no credential is usable and the issuance and most recent failure have aged beyond their quota windows. [API contracts and setup](../README.md#password-recovery)
+
 ## Planned authentication
 
-- Password recovery will have three steps. Request an OTP, verify it to obtain temporary reset authorization, then submit a new password with that authorization. Password changes will support session revocation. Profile and security settings will expose the account controls.
+- Profile and security settings will expose authenticated password change and session controls.
 
 ## Planned frontend
 

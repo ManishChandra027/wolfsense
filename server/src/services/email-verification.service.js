@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { emailVerificationPolicy as policy } from '../config/auth.js';
 import { env } from '../config/env.js';
-import { withTransaction } from '../db/transaction.js';
+import { readDatabaseTime, withTransaction } from '../db/transaction.js';
 import {
   consumeVerificationChallenge,
   countRecentFailedAttempts,
@@ -11,12 +11,11 @@ import {
   invalidateFailedSend,
   invalidateOutstandingChallenge,
   lockVerificationUser,
-  readVerificationTime,
   recordIncorrectAttempt,
 } from '../repositories/email-verification.repository.js';
 import { markEmailVerified } from '../repositories/user.repository.js';
 import { ApiError } from '../utils/ApiError.js';
-import { createOtp, hashOtp, otpHashesMatch } from '../utils/otp.js';
+import { createFreshOtp, hashOtp, otpHashesMatch } from '../utils/otp.js';
 import { isMailConfigured, sendVerificationEmail } from './mail.service.js';
 
 const invalidOtp = () => new ApiError(400, 'Verification code is invalid or expired.', 'OTP_INVALID');
@@ -37,16 +36,6 @@ function digest(otp, userId, challengeId) {
   return hashOtp({ otp, userId, challengeId, purpose: policy.purpose });
 }
 
-function createReplacementOtp(userId, recentSends) {
-  // Avoid repeating a recently issued code, even when the previous send failed.
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const otp = createOtp();
-    const reused = recentSends.some(({ id, otpHash }) => otpHashesMatch(otpHash, digest(otp, userId, id)));
-    if (!reused) return otp;
-  }
-  throw new Error('Could not generate a fresh verification code.');
-}
-
 export async function requestEmailVerification(userId) {
   const mailConfigured = isMailConfigured();
   const challenge = await withTransaction(async (client) => {
@@ -56,7 +45,7 @@ export async function requestEmailVerification(userId) {
       throw new ApiError(503, 'Email delivery is unavailable.', 'EMAIL_SERVICE_UNAVAILABLE');
     }
 
-    const now = await readVerificationTime(client);
+    const now = await readDatabaseTime(client);
     const windowMs = policy.sendWindowSeconds * 1_000;
     const recent = await findRecentSends(client, userId, new Date(now - windowMs), policy.maxSends);
     const cooldown = recent.length ? recent[0].createdAt.getTime() + policy.resendCooldownSeconds * 1_000 - now : 0;
@@ -69,7 +58,7 @@ export async function requestEmailVerification(userId) {
     }
 
     const id = randomUUID();
-    const otp = createReplacementOtp(userId, recent);
+    const otp = createFreshOtp({ userId, purpose: policy.purpose, length: policy.otpLength, recentSends: recent });
     await invalidateOutstandingChallenge(client, userId, now);
     await insertVerificationChallenge(client, {
       id, userId, email: user.email, otpHash: digest(otp, userId, id), now,
@@ -99,7 +88,7 @@ export async function verifyEmailCode(userId, otp) {
     }
 
     const challenge = await findOutstandingChallenge(client, userId);
-    const now = await readVerificationTime(client);
+    const now = await readDatabaseTime(client);
     const windowMs = policy.accountAttemptWindowSeconds * 1_000;
     const failures = await countRecentFailedAttempts(client, userId, new Date(now - windowMs));
     if (failures.attempts >= policy.maxAccountAttempts) {

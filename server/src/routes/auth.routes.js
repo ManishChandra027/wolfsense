@@ -1,7 +1,10 @@
 import { Router } from 'express';
-import { login, logout, me, refresh, register, sendVerificationOtp, verifyEmail } from '../controllers/auth.controller.js';
 import {
-  loginLimits, logoutLimits, refreshLimits, verificationAttemptLimits, verificationSendLimits,
+  forgotPassword, login, logout, me, refresh, register, sendVerificationOtp, submitPasswordReset, verifyEmail, verifyResetOtp,
+} from '../controllers/auth.controller.js';
+import {
+  forgotPasswordLimits, loginLimits, logoutLimits, refreshLimits, resetOtpLimits, resetPasswordLimits,
+  verificationAttemptLimits, verificationSendLimits,
 } from '../middleware/auth-rate-limit.middleware.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
 import { requireCsrfProtection } from '../middleware/csrf.middleware.js';
@@ -11,7 +14,8 @@ import {
   registrationIpLimit,
 } from '../middleware/registration-rate-limit.middleware.js';
 import {
-  validateLogin, validateRegistration, validateVerificationCode, validateVerificationRequest,
+  validateForgotPassword, validateLogin, validateRegistration, validateResetOtp, validateResetPassword,
+  validateVerificationCode, validateVerificationRequest,
 } from '../validations/auth.validation.js';
 
 const router = Router();
@@ -58,6 +62,35 @@ router.post(
   requireAuth,
   validateVerificationCode,
   verifyEmail,
+);
+
+router.post(
+  '/auth/forgot-password',
+  requireCsrfProtection,
+  forgotPasswordLimits.process,
+  forgotPasswordLimits.ip,
+  validateForgotPassword,
+  forgotPasswordLimits.email,
+  forgotPassword,
+);
+
+router.post(
+  '/auth/verify-reset-otp',
+  requireCsrfProtection,
+  resetOtpLimits.process,
+  resetOtpLimits.ip,
+  validateResetOtp,
+  resetOtpLimits.email,
+  verifyResetOtp,
+);
+
+router.post(
+  '/auth/reset-password',
+  requireCsrfProtection,
+  resetPasswordLimits.process,
+  resetPasswordLimits.ip,
+  validateResetPassword,
+  submitPasswordReset,
 );
 
 export default router;

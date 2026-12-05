@@ -1,4 +1,4 @@
-import { authPolicy } from '../config/auth.js';
+import { authPolicy, passwordResetPolicy } from '../config/auth.js';
 import { env } from '../config/env.js';
 
 const cookieOptions = {
@@ -18,6 +18,20 @@ export const refreshCookie = {
   options: { ...cookieOptions, path: '/api/v1/auth' },
   maxAge: authPolicy.refreshSessionMs,
 };
+
+export const passwordResetCookie = {
+  name: 'passwordResetToken',
+  options: { ...cookieOptions, path: '/api/v1/auth/reset-password' },
+};
+
+export function setPasswordResetCookie(response, token, expiresAt) {
+  const seconds = Math.floor((expiresAt.getTime() - Date.now()) / 1_000);
+  const expiresIn = Math.max(0, Math.min(passwordResetPolicy.resetTokenSeconds, seconds));
+  if (expiresIn > 0) {
+    response.cookie(passwordResetCookie.name, token, { ...passwordResetCookie.options, maxAge: expiresIn * 1_000 });
+  }
+  return expiresIn;
+}
 
 export function setAuthCookies(response, { accessToken, refreshToken, accessExpiresAt, refreshExpiresAt }) {
   const now = Date.now();

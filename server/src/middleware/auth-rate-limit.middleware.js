@@ -54,3 +54,15 @@ export const verificationSendLimits = createAuthRateLimits({
 export const verificationAttemptLimits = createAuthRateLimits({
   processLimit: 180, ipLimit: 60, action: 'email verification',
 });
+
+export const forgotPasswordLimits = createAuthRateLimits({
+  processLimit: 120, ipLimit: 20, emailLimit: 10, action: 'password recovery',
+});
+
+export const resetOtpLimits = createAuthRateLimits({
+  processLimit: 180, ipLimit: 60, emailLimit: 20, action: 'reset code verification',
+});
+
+export const resetPasswordLimits = createAuthRateLimits({
+  processLimit: 120, ipLimit: 20, action: 'password reset',
+});

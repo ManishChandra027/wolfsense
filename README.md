@@ -213,6 +213,9 @@ All endpoints below use the `/api/v1/auth` prefix and return `Cache-Control: no-
 | `POST /logout` | Refresh or valid access cookie, empty body | 200 · Logout successful. Clears both cookies, including when there is no active session. |
 | `POST /send-verification-otp` | Active access cookie, empty body or `{}` | 200 · SMTP accepted the message, or email is already verified. |
 | `POST /verify-email` | Active access cookie and JSON `{"otp":"048719"}` | 200 · Public user with current verification status. |
+| `POST /forgot-password` | JSON with `email` | 202 · Generic recovery response. |
+| `POST /verify-reset-otp` | JSON with `email` and six-digit `otp` | 200 · Sets the restricted reset cookie and returns its remaining lifetime. |
+| `POST /reset-password` | Reset cookie and JSON with `newPassword` | 200 · Replaces the password, revokes existing sessions, and clears cookies. |
 
 Registration, login, current-user retrieval, and refresh return the same public user fields. Logout returns `{"success":true,"message":"Logout successful."}`. For example, get the current user after login in PowerShell.
 
@@ -267,6 +270,9 @@ Deploy the browser and API on the same origin. The planned Vite development prox
 | Logout | 180 | 30 | |
 | Send verification OTP | 120 | 20 | |
 | Verify email | 180 | 60 | |
+| Forgot password | 120 | 20 | 10 |
+| Verify reset OTP | 180 | 60 | 20 |
+| Reset password | 120 | 20 | |
 
 Rate limits are independent by action. HTTP 429 includes `Retry-After` and the request ID. The limiters use the direct socket IPv4 or IPv6 /56 key and ignore forwarded addresses. The in-memory counters reset on restart and are local to each process. Proxy and multi-instance deployments need trusted-proxy policy and shared counters. Email-based limits can temporarily throttle a known account.
 
@@ -336,6 +342,64 @@ Future frontend code should respect `Retry-After`, preserve the OTP as a string,
 `npm test` runs with mocked SMTP and no running database. Task 09 passed all 144 tests on Node.js 24 LTS. A separate disposable PostgreSQL 18.7 cluster passed the live OTP concurrency, attempt, quota, rollback, and session checks with a controlled fake transport. Real provider delivery is pending.
 
 Run `node tests/email-verification.live.js` from `server/` only against a fresh migrated disposable PostgreSQL database named `wolfsense_otp_test` on `127.0.0.1`. Set `NODE_ENV=test`, its `DATABASE_URL`, `WOLFSENSE_OTP_TEST_PORT` to its port, separate test signing and HMAC keys, and fake SMTP settings with `SMTP_HOST=smtp.example.test`. The script uses fake delivery even with those settings.
+
+## Password recovery
+
+Run `npm run migrate:up` from `server/` before starting the recovery API. The new migration creates `password_reset_challenges` and keeps existing accounts, sessions, and email-verification challenges. Recovery reuses the [SMTP settings and OTP key](#email-otp-verification). It has purpose-separated OTPs and account counters in its own table.
+
+All three POST requests require `X-CSRF-Protection: 1` and support signed-out users. Use the same cookie session for OTP verification and password reset.
+
+```powershell
+$authUrl = 'http://localhost:5000/api/v1/auth'
+$csrf = @{ 'X-CSRF-Protection' = '1' }
+Invoke-RestMethod -Method Post -Uri "$authUrl/forgot-password" -Headers $csrf `
+  -ContentType 'application/json' -SessionVariable recovery `
+  -Body '{"email":"user@example.com"}'
+Invoke-RestMethod -Method Post -Uri "$authUrl/verify-reset-otp" -Headers $csrf `
+  -ContentType 'application/json' -WebSession $recovery `
+  -Body '{"email":"user@example.com","otp":"048719"}'
+Invoke-RestMethod -Method Post -Uri "$authUrl/reset-password" -Headers $csrf `
+  -ContentType 'application/json' -WebSession $recovery `
+  -Body '{"newPassword":"example-new-secure-password"}'
+```
+
+### Request or resend a code
+
+`/forgot-password` normalizes the email and uses the saved address for eligible accounts, including unverified accounts. A valid request returns the same `202` for existing accounts, unknown accounts, account-specific cooldown or quota, and provider failure.
+
+```json
+{
+  "success": true,
+  "message": "If an account exists for this email, a password reset code will be sent."
+}
+```
+
+Codes last 10 minutes. PostgreSQL enforces a 60-second resend cooldown, five sends in a rolling hour, five incorrect attempts per challenge, and ten incorrect attempts across recent challenges on the account. All failures for a challenge count for 60 minutes after that challenge's latest failure. Resending replaces the previous OTP and any unused reset credential. Failed deliveries count toward the quota and conditionally invalidate only their own outstanding challenge. SMTP timeouts can occur after provider acceptance. Account-specific mail and cleanup failures keep the same public response. Missing global SMTP or HMAC configuration returns `503 PASSWORD_RECOVERY_UNAVAILABLE` for valid forgot-password requests.
+
+A 250 ms response floor absorbs short timing differences. Calls that wait for SMTP can still be observably slower and may reveal account existence through timing. Process, socket-IP, and normalized-input limits can return `429` with `Retry-After`. A caller can temporarily consume the quota for a known address. That behavior affects recovery attempts while leaving ordinary login and existing sessions available. [OWASP password recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)
+
+### Verify and reset
+
+`/verify-reset-otp` accepts six decimal digits as a string, including leading zeros. Unknown email, incorrect or expired code, reuse, and account-specific attempt exhaustion use the same `400 INVALID_RESET_OTP` response. A successful exchange stores the SHA-256 digest of a 32-byte opaque reset credential and returns `200` with `Code verified. You can now reset your password.` and `data.expiresIn` in whole seconds. It sets the host-only `passwordResetToken` cookie with `HttpOnly`, `SameSite=Lax`, `Secure` in production, and path `/api/v1/auth/reset-password`. Its lifetime is capped at the remaining server expiry of at most 10 minutes from verification.
+
+`/reset-password` accepts `newPassword` under the registration password policy and preserves the exact string. An invalid or expired reset cookie returns `401 INVALID_RESET_CREDENTIAL`. Success consumes the reset credential, updates the Argon2id password hash, invalidates outstanding recovery and email verification challenges, and revokes all of the account's existing sessions in one transaction. The account's email verification status is preserved. The API clears the reset and authentication cookies and returns the following response after commit. A password-changed notice is sent on a best-effort basis.
+
+```json
+{
+  "success": true,
+  "message": "Password reset successfully. Sign in with your new password."
+}
+```
+
+Login rechecks the verified password hash while holding the same user row lock before creating a session. A concurrent old-password login either finishes first and has its session revoked, or fails the locked hash check. A refresh that wins its session lock before revocation can return cookies for a session that the reset then revokes.
+
+Future frontend calls should let the browser manage the reset cookie, preserve leading zeros and password whitespace, and send the CSRF header at each step. Handle reset-credential `401` by restarting recovery. After success, clear client authentication state and send the user to sign in. Keep the generic forgot-password response in the UI.
+
+### Recovery testing
+
+Task 10 passed 180 automated tests on Node.js 24 LTS. A disposable PostgreSQL 18.7 cluster with fake SMTP passed migration rollback and reapply, single-use OTP and reset credential checks, login/reset ordering, refresh/reset contention, and a forced revocation failure that rolled back the password update. The email-verification and session-lifecycle live suites also passed on the migrated schema. Real provider delivery remains pending.
+
+Run `node tests/password-reset.live.js` from `server/` only against a fresh migrated disposable database named `wolfsense_reset_test` on `127.0.0.1`. Set `NODE_ENV=test`, its `DATABASE_URL`, `WOLFSENSE_RESET_TEST_PORT`, separate test signing and HMAC keys, and fake SMTP settings with `SMTP_HOST=smtp.example.test`. The script substitutes a fake mail transport.
 
 ## Database troubleshooting
 

@@ -7,7 +7,7 @@ import {
   revokeAuthSession,
   rotateRefreshHash,
 } from '../repositories/auth-session.repository.js';
-import { findUserForLogin, insertUser } from '../repositories/user.repository.js';
+import { findUserForLogin, insertUser, lockUserForLogin } from '../repositories/user.repository.js';
 import { ApiError } from '../utils/ApiError.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import { createRefreshToken, hashRefreshToken, signAccessToken, verifyAccessToken } from '../utils/token.js';
@@ -36,32 +36,34 @@ export async function registerUser({ fullName, email, password }) {
 export async function loginUser({ email, password }) {
   const account = await findUserForLogin(email);
   const validPassword = await verifyPassword(account?.passwordHash ?? dummyHash, password);
+  const invalidCredentials = new ApiError(401, 'Invalid email or password.', 'INVALID_CREDENTIALS');
   if (!account || !validPassword) {
-    throw new ApiError(401, 'Invalid email or password.', 'INVALID_CREDENTIALS');
+    throw invalidCredentials;
   }
 
-  const sessionId = randomUUID();
-  const expiresAt = new Date(Date.now() + authPolicy.refreshSessionMs);
-  const refresh = createRefreshToken();
-  // Signing first means a signing failure cannot leave a session in the database.
-  const accessToken = signAccessToken(account.id, sessionId);
-  await insertAuthSession({
-    id: sessionId,
-    userId: account.id,
-    refreshTokenHash: refresh.hash,
-    expiresAt,
-  });
+  return withTransaction(async (client) => {
+    const current = await lockUserForLogin(client, account.id);
+    if (!current || current.email !== email || current.passwordHash !== account.passwordHash) {
+      throw invalidCredentials;
+    }
 
-  return {
-    user: {
-      id: account.id,
-      fullName: account.fullName,
-      email: account.email,
-      isEmailVerified: account.emailVerifiedAt !== null,
-    },
-    accessToken,
-    refreshToken: refresh.token,
-  };
+    const sessionId = randomUUID();
+    const expiresAt = new Date(Date.now() + authPolicy.refreshSessionMs);
+    const refresh = createRefreshToken();
+    const accessToken = signAccessToken(current.id, sessionId);
+    await insertAuthSession(client, { id: sessionId, userId: current.id, refreshTokenHash: refresh.hash, expiresAt });
+
+    return {
+      user: {
+        id: current.id,
+        fullName: current.fullName,
+        email: current.email,
+        isEmailVerified: current.emailVerifiedAt !== null,
+      },
+      accessToken,
+      refreshToken: refresh.token,
+    };
+  });
 }
 
 export async function refreshSession(token) {
