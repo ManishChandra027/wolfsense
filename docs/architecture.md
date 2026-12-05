@@ -83,7 +83,7 @@ A recognized history digest revokes its session within the same transaction. The
 
 Logout uses the refresh lookup and lock when it can identify a session. History lets logout revoke the intended row even when a concurrent refresh has already consumed its cookie. Otherwise a verified access JWT can identify the row by session and user IDs. The update leaves the first revocation timestamp intact. A failed revocation returns a safe 500 with no cookie clearing so the client can retry.
 
-The browser and API assume a same-origin deployment. The planned Vite proxy forwards API calls during development. Auth POST routes and future cookie-authenticated state changes require the shared CSRF middleware with `X-CSRF-Protection: 1`, exact trusted origins when supplied, and rejection of requests marked cross-site. Keep credentialed CORS disabled for this deployment. Independent in-memory process and direct-IP limits run before database work. Endpoint contracts, cookie options, limits, and commands are in the [README](../README.md#authentication-sessions).
+The browser and API assume a same-origin deployment. The Vite proxy forwards API calls during development. Auth POST routes and future cookie-authenticated state changes require the shared CSRF middleware with `X-CSRF-Protection: 1`, exact trusted origins when supplied, and rejection of requests marked cross-site. Keep credentialed CORS disabled for this deployment. Independent in-memory process and direct-IP limits run before database work. Endpoint contracts, cookie options, limits, and commands are in the [README](../README.md#authentication-sessions).
 
 The additive history migration preserves existing sessions and requires only the base database configuration. Its rollback drops history and preserves users and sessions. Apply it explicitly before using the new API. Keep every consumed digest until the associated session expires. A future bounded cleanup job can delete small batches of expired sessions, ordered by expiry, so the foreign key cascades history removal. Add an expiry index when introducing cleanup and measure each batch to limit lock time.
 
@@ -117,14 +117,21 @@ The additive migration keeps prior auth tables and data in place. Rollback remov
 
 - Profile and security settings will expose authenticated password change and session controls.
 
-## Planned frontend
+## Frontend foundation
 
-Use React with JavaScript ES modules, Vite, Tailwind CSS v4, Redux Toolkit and React Redux, React Router DOM, Axios, React Hook Form, Lucide React, and Sonner. Follow the design system's light, dark, and system themes.
+The independent `client/` npm package uses the Vite React JavaScript template and Tailwind CSS v4. `src/main.jsx` imports the global stylesheet and mounts React StrictMode, the Redux Provider, and BrowserRouter. `App.jsx` composes `AppRouter`, which owns the home and wildcard Not Found routes. The entry point has no API side effects.
 
-- `main.jsx` will be the entry point and mount providers. `App.jsx` will initialize authentication and shared application providers. `AppRouter` will hold route configuration.
-- `MainLayout` will serve public pages, `AuthLayout` authentication pages, and `DashboardLayout` the authenticated shell. Add `SettingsLayout` when account and security settings need it.
-- Share `Button`, `FormField`, `Loader`, and related components. Centralize Axios configuration, API errors, and service calls.
-- Keep authentication state and selectors in a Redux slice. Guard protected routes and require verified email where the feature needs it.
+| Directory | Responsibility |
+| --- | --- |
+| `src/app/` | Redux store and shared reducers |
+| `src/features/auth/` | Authentication slice and selector, starting with an unknown session and null public user |
+| `src/lib/` | Same-origin Axios instance and UI-independent error normalization |
+| `src/pages/`, `src/routes/` | Public page components and declarative route definitions |
+| `tests/` | Vitest setup and focused render, keyboard, store, and API checks |
+
+The Axios client enforces the relative `/api/v1` prefix and cookie-based access. It applies the CSRF header to unsafe methods and preserves request rejections. Consumers can normalize Axios errors into safe public fields before handling them. Vite serves development on strict port 5173 and forwards the full API path to localhost port 5000. Production requires a same-origin API route and an SPA fallback for page routes. [Client setup and API contracts](../README.md#run-the-frontend)
+
+Task 12 adds the design system's light, dark, and system themes, typography, and reusable `components/common/`. Task 13 adds authentication pages, `components/auth/`, session restoration, and coordinated refresh. Keep passwords and OTPs in local form code and leave all cookies under browser control. Task 14 adds protected layouts. Add `layouts/`, `services/`, `utils/`, `context/`, and other feature modules when the corresponding implementation needs them.
 
 ## Later versions
 

@@ -27,7 +27,7 @@ Start with a reliable view of whether applications are up and how they respond. 
 | Server | Node.js, Express.js, dotenv, Zod, Pino, express-rate-limit, node-cron |
 | Data | PostgreSQL, pg (node-postgres), raw parameterized SQL, node-pg-migrate |
 | Authentication | Argon2id, jsonwebtoken, cookie-parser, and PostgreSQL-backed sessions |
-| Testing | Vitest, Supertest |
+| Testing | Vitest, Supertest, React Testing Library, jsdom |
 
 Later versions plan to introduce Redis, BullMQ, Socket.IO, Docker, Docker Compose, Nginx, AWS, GitHub Actions, Prometheus, Grafana, OpenTelemetry, and an LLM API.
 
@@ -47,7 +47,58 @@ Later versions plan to introduce Redis, BullMQ, Socket.IO, Docker, Docker Compos
 
 ## Development status
 
-WolfSense is in V1 development. The Express backend includes registration, login with database-backed sessions, HTTP liveness, PostgreSQL readiness, and graceful shutdown.
+WolfSense is in V1 development. The Express backend includes registration, database-backed sessions, email verification, password recovery, HTTP liveness, and PostgreSQL readiness. The React frontend foundation includes the public home and Not Found routes, a Redux store, and a shared API client.
+
+## Run the frontend
+
+Use Node.js 24 LTS with npm. From the WolfSense project root, install from the client lockfile and start Vite.
+
+```powershell
+Set-Location client
+npm ci
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite uses that port strictly and forwards the `/api` namespace with the full path, browser Origin, and response cookies to `http://localhost:5000`. Start the backend separately to use API endpoints. The home and Not Found pages can render with the API offline. In production, serve the frontend and `/api/v1` on the same HTTPS origin and route browser paths to the SPA entry point. The Vite proxy applies to development. [Vite proxy configuration](https://vite.dev/config/server-options#server-proxy)
+
+From `client/`, use these commands to work on the application and verify a production build.
+
+```powershell
+npm install
+npm run lint
+npm test
+npm run build
+npm run preview
+```
+
+`npm install` installs dependencies and updates the lockfile when package requirements change. Use `npm ci` to reproduce the committed dependency tree. `npm test` runs Vitest once. The build writes `dist/`, and preview serves the static bundle on `http://localhost:4173`. Keep server secrets outside all frontend files and Vite-exposed environment variables, which browsers can read.
+
+The client uses the official Vite React JavaScript template and its ESLint setup. React Router DOM handles navigation, Redux Toolkit and React Redux provide shared state, and Axios handles same-origin JSON requests. Tailwind CSS v4 uses the official Vite plugin and one CSS import. Lucide supplies the return-link icon. Vitest, jsdom, Testing Library, and user-event cover the app, keyboard navigation, and API utilities without a backend. [Tailwind CSS Vite setup](https://tailwindcss.com/docs/installation/using-vite)
+
+Task 11 passed a clean lockfile install, ESLint, the production build, 22 client tests, and 180 backend regression tests on Node.js 24 LTS. Browser checks covered the development home page, rendered Tailwind styles, and navigation from a directly loaded Not Found URL in production preview. On a temporary PostgreSQL 18.7 database, the real Express backend returned HTTP 200 from `/api/v1/health` and `/api/v1/ready` through Vite. The smoke test also checked request IDs, Origin validation, session cookies, and the safe error shown by the normalizer when the upstream API was offline.
+
+### Frontend authentication integration
+
+Use the shared Axios instance with paths such as `api.get('/health')`. It uses the relative `/api/v1` base, credentials, a 20-second timeout, and the CSRF header on POST, PUT, PATCH, and DELETE. The error helper preserves safe backend messages, status, code, request ID, validation details, and `Retry-After` seconds. Connection failures, timeouts, cancellations, and unexpected errors are separate outcomes. Rejected requests still reject so the caller can decide how to present them.
+
+The auth routes below use `/api/v1`. Public user data is `{ id, fullName, email, isEmailVerified }`.
+
+| Request | Body or credential | Successful response |
+| --- | --- | --- |
+| `POST /auth/register` | JSON `fullName`, `email`, `password` | 201 with public user. The user signs in separately. |
+| `POST /auth/login` | JSON `email`, `password` | 200 with public user and access and refresh cookies. |
+| `GET /auth/me` | Valid access cookie | 200 with the current public user. |
+| `POST /auth/refresh` | Refresh cookie, empty body | 200 with public user and replacement cookies. |
+| `POST /auth/logout` | Refresh or valid access cookie, empty body | 200 and both authentication cookies cleared. |
+| `POST /auth/send-verification-otp` | Valid access cookie, empty body or `{}` | 200 with `expiresIn` and `resendAfter` on send, or `alreadyVerified: true`. |
+| `POST /auth/verify-email` | Valid access cookie and JSON `otp` | 200 with the public user marked verified. |
+| `POST /auth/forgot-password` | JSON `email` | Generic 202 for valid account-specific outcomes. |
+| `POST /auth/verify-reset-otp` | JSON `email`, `otp` | 200 with `expiresIn` and the restricted reset cookie. |
+| `POST /auth/reset-password` | Restricted reset cookie and JSON `newPassword` | 200, sessions revoked and cookies cleared. The user signs in separately. |
+
+Let the browser manage the HttpOnly access, refresh, and recovery cookies. Keep tokens, passwords, and OTPs out of Redux state and actions, thunk arguments, browser storage, and logs. Redux starts with an unknown session until Task 13 checks it through the backend. Unverified users may sign in. Monitoring features will require email verification. Follow backend error codes such as `INVALID_CREDENTIALS`, `ACCESS_TOKEN_EXPIRED`, `SESSION_INVALID`, `REFRESH_TOKEN_REUSED`, and `INVALID_RESET_CREDENTIAL` in their endpoint context. Network failures leave session validity unknown. [Authentication API responses](#authentication-sessions)
+
+Task 13 will handle session restoration and controlled refresh. Serialize refresh within each tab and coordinate across tabs where supported. Recheck session state after acquiring the cross-tab lock before rotating again. Bound retries and refresh only for eligible protected-request authentication failures. After an ambiguous refresh failure, check session state before attempting another rotation. Ignore stale responses after logout or a newer authentication operation.
 
 ## Set up PostgreSQL on Windows
 
@@ -260,7 +311,7 @@ Login normalizes email the same way as registration and accepts passwords of 1â€
 
 ### CSRF and request limits
 
-Deploy the browser and API on the same origin. The planned Vite development proxy will forward `/api/v1` to Express. Send `X-CSRF-Protection: 1` with every state-changing auth request, including from non-browser clients. A supplied `Origin` must exactly match `AUTH_TRUSTED_ORIGINS`. Literal `null` and any Fetch Metadata marked `cross-site` are rejected. These checks return HTTP 403 with `CSRF_HEADER_REQUIRED`, `UNTRUSTED_ORIGIN`, or `CROSS_SITE_REQUEST`. The header works through browser restrictions on cross-origin custom headers. It is public and supplies no authentication. Credentialed CORS is disabled.
+Deploy the browser and API on the same origin. The Vite development proxy forwards `/api/v1` to Express. Send `X-CSRF-Protection: 1` with every state-changing auth request, including from non-browser clients. A supplied `Origin` must exactly match `AUTH_TRUSTED_ORIGINS`. Literal `null` and any Fetch Metadata marked `cross-site` are rejected. These checks return HTTP 403 with `CSRF_HEADER_REQUIRED`, `UNTRUSTED_ORIGIN`, or `CROSS_SITE_REQUEST`. The header works through browser restrictions on cross-origin custom headers. It is public and supplies no authentication. Credentialed CORS is disabled.
 
 | Action | Per process per minute | Per direct IP per 15 minutes | Per normalized email per 15 minutes |
 | --- | ---: | ---: | ---: |
