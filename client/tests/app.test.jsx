@@ -1,18 +1,22 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider, useSelector } from 'react-redux';
 import { MemoryRouter } from 'react-router-dom';
-import { expect, it } from 'vitest';
+import { toast } from 'sonner';
+import { expect, it, vi } from 'vitest';
 import App from '../src/App.jsx';
 import { store } from '../src/app/store.js';
 import { selectAuth } from '../src/features/auth/authSelector.js';
+import ThemeProvider from '../src/context/ThemeProvider.jsx';
 
 function renderRoute(path) {
   return render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-      </MemoryRouter>
+      <ThemeProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <App />
+        </MemoryRouter>
+      </ThemeProvider>
     </Provider>,
   );
 }
@@ -21,6 +25,37 @@ it('renders the WolfSense home route', () => {
   renderRoute('/');
   expect(screen.getByRole('main')).toContainElement(screen.getByRole('heading', { name: 'WolfSense', level: 1 }));
   expect(screen.getByText('Application monitoring and DevOps platform.')).toBeVisible();
+});
+
+it('uses one themed notification region while theme changes leave auth and networking alone', async () => {
+  const auth = selectAuth(store.getState());
+  const open = vi.spyOn(XMLHttpRequest.prototype, 'open');
+  const fetch = vi.spyOn(window, 'fetch');
+  const priorPreference = window.localStorage.getItem('wolfsense-theme');
+  const user = userEvent.setup();
+  try {
+    renderRoute('/');
+    await user.click(screen.getByRole('radio', { name: 'Dark' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(screen.getAllByRole('region', { name: /notifications/i })).toHaveLength(1);
+    act(() => { toast.success('Saved', { duration: Infinity }); });
+    expect(await screen.findByText('Saved')).toBeVisible();
+    expect(document.querySelector('[data-sonner-toaster]')).toHaveAttribute('data-sonner-theme', 'dark');
+    expect(screen.getByRole('button', { name: 'Close toast' })).toBeEnabled();
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+    expect(document.querySelector('[data-sonner-toaster]')).toHaveAttribute('data-sonner-theme', 'light');
+    screen.getByRole('button', { name: 'Close toast' }).focus();
+    await user.keyboard('{Enter}');
+    expect(selectAuth(store.getState())).toBe(auth);
+    expect(open).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    act(() => { toast.dismiss(); });
+    if (priorPreference === null) window.localStorage.removeItem('wolfsense-theme');
+    else window.localStorage.setItem('wolfsense-theme', priorPreference);
+    open.mockRestore();
+    fetch.mockRestore();
+  }
 });
 
 it('renders a fallback for unknown routes and lets a keyboard user return home', async () => {

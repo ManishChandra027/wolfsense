@@ -1,4 +1,4 @@
-# Proposed design system
+# WolfSense design system
 
 WolfSense should feel like a modern, premium developer platform. Keep the interface minimal, neutral, and focused on monitoring data. Draw inspiration from the clarity of developer tools while keeping WolfSense's layout and components original.
 
@@ -9,25 +9,74 @@ WolfSense should feel like a modern, premium developer platform. Keep the interf
 - Use subtle borders and consistent spacing. Keep gradients, glass effects, shadows, and other decoration restrained.
 - Provide visible focus states and pair status colors with text or icons. Design navigation and data views for narrow and wide screens.
 
-## Proposed dark theme tokens
+## Semantic colors
 
-| Token | Value |
+| Token | Light | Dark |
+| --- | --- | --- |
+| `background` | `#FAFAFA` | `#101010` |
+| `sidebar` | `#F5F5F5` | `#111111` |
+| `surface` | `#FFFFFF` | `#171717` |
+| `elevated` | `#F0F0F0` | `#1C1C1C` |
+| `border` | `#E5E5E5` | `#292929` |
+| `foreground` | `#171717` | `#F5F5F5` |
+| `secondary-foreground` | `#525252` | `#A3A3A3` |
+| `muted-foreground` | `#646464` | `#929292` |
+| `primary` | `#047857` | `#10B981` |
+| `primary-foreground` | `#FFFFFF` | `#061F17` |
+| `primary-hover` | `#056348` | `#22C992` |
+| `primary-active` | `#054D39` | `#0EA574` |
+| `accent` | `#6D28D9` | `#8B5CF6` |
+| `information` | `#1D4ED8` | `#3B82F6` |
+| `danger` | `#B91C1C` | `#EF4444` |
+| `danger-foreground` | `#FFFFFF` | `#190606` |
+| `danger-hover` | `#991B1B` | `#F87171` |
+| `danger-active` | `#7F1D1D` | `#E24747` |
+| `warning` | `#92400E` | `#F59E0B` |
+| `control-border` | `#767676` | `#7F7F7F` |
+| `control-hover` | `#EBEBEB` | `#242424` |
+| `control-active` | `#E2E2E2` | `#303030` |
+| `focus` | `#047857` | `#34D399` |
+| `disabled` | `#F0F0F0` | `#252525` |
+| `disabled-foreground` | `#646464` | `#A3A3A3` |
+| `disabled-border` | `#B8B8B8` | `#484848` |
+| `success-surface` | `#E4F5EC` | `#11281F` |
+| `success-foreground` | `#065F46` | `#6EE7B7` |
+| `error-surface` | `#FCE8E8` | `#321B1B` |
+| `error-foreground` | `#991B1B` | `#FCA5A5` |
+| `warning-surface` | `#FFF1D4` | `#30230E` |
+| `warning-foreground` | `#78350F` | `#FCD34D` |
+| `info-surface` | `#E8EFFF` | `#17263C` |
+| `info-foreground` | `#1E40AF` | `#93C5FD` |
+
+Use semantic Tailwind utilities such as `bg-background`, `bg-surface`, `bg-elevated`, `text-foreground`, and `text-muted-foreground`. Tailwind's `@theme inline` maps them to the CSS custom properties. Use `border-border` for decorative divisions and `border-control-border` for input boundaries. Status and toast messages pair readable text with the appropriate status surface and foreground. [Tailwind theme variables](https://tailwindcss.com/docs/theme)
+
+## Type, spacing, and accessibility
+
+Inter Variable is self-hosted through Fontsource. The fallback is the system sans-serif stack. Use 12–13px for supporting text, 14px for interface labels, 14–16px for body text, 18–20px for section headings, and 24–30px for page headings. Use Tailwind's `tabular-nums` for columns or readings that need aligned digits. [Inter Variable](https://fontsource.org/fonts/inter/about)
+
+Use Tailwind's spacing scale. Buttons have 32px, 40px, or 44px minimum heights. Inputs are 40px high, with 16px text on narrow screens. Theme options have 44px targets and can wrap on narrow screens. Controls use 6px corners and cards use 8px corners with 20–24px padding.
+
+Keyboard focus uses a visible 2px semantic outline. Native radio controls expose the current selection and arrow-key behavior. Native labels and required flags describe form controls. Support and error text are linked with `aria-describedby`, and errors mark the input invalid and announce through an alert. The spinner animates only when motion is permitted. Contrast verification targets 4.5:1 for normal text and 3:1 for applicable control boundaries and focus indications. [WCAG 2.2 contrast requirements](https://www.w3.org/TR/WCAG22/#contrast-minimum)
+
+The lowest checked normal-text contrast was 5.19:1 in light and 4.88:1 in dark. Checked control boundaries and focus indicators reached at least 3.51:1 in light and 3.30:1 in dark. Browser verification sampled rendered colors, outlines, and disabled states at desktop and mobile widths. These checks cover the implemented screens and shared controls.
+
+## Common components
+
+| Component | API |
 | --- | --- |
-| Background | `#101010` |
-| Sidebar | `#111111` |
-| Surface | `#171717` |
-| Elevated surface | `#1C1C1C` |
-| Border | `#292929` |
-| Primary text | `#F5F5F5` |
-| Secondary text | `#A3A3A3` |
-| Muted text | `#737373` |
-| Primary | `#10B981` |
-| Secondary accent | `#8B5CF6` |
-| Information | `#3B82F6` |
-| Danger | `#EF4444` |
-| Warning | `#F59E0B` |
+| `Button` | Native button props including `type`, defaulting to `button`. `variant` is `primary`, `secondary`, `outline`, `ghost`, or `danger`. `size` is `sm`, `default`, or `lg`. Use `icon`, `loading`, and optional `loadingText`. Provide a label for icon-only buttons. |
+| `Input` | Native input props and React 19 `ref`. Use `invalid` or `aria-invalid` for an invalid appearance. Supports controlled values and `defaultValue`. |
+| `FormField` | One native form control or `Input` child with `label`, optional `id`, `required`, `description`, and a safe `error` string. Preserves the child's ID when supplied and merges existing description IDs. |
+| `Loader` | `size` is `sm`, `default`, or `lg`. The default accessible status is Loading. Use `label={null}` inside an already labeled control. |
+| `Card` | Children and standard div props for a padded surface. |
+| `StatusBadge` | Text children or an `aria-label` as a text fallback. `variant` is `success`, `danger`, `warning`, `info`, or `neutral`. |
+| `ThemeSwitcher` | A native radio group for Light, Dark, and System inside `ThemeProvider`. |
 
-Finalize the tokens during the UI foundation work and verify contrast for actual foreground and background combinations across themes and interactive states.
+## Theme and notifications
+
+The head loads the same-origin `theme-init.js` before the React module. It sets the resolved `data-theme` and `color-scheme` on the root element. React continues with the same resolution rules. `useTheme()` provides `preference`, `resolvedTheme`, and `setPreference`. Only the selected theme is stored under `wolfsense-theme`. Missing or invalid storage falls back to System. If storage is blocked, changes work for the current page.
+
+The one root Sonner toaster uses the resolved theme and appears at the bottom right. Call `toast.success(message)`, `toast.error(message)`, `toast.info(message)`, or `toast.warning(message)` when a feature needs feedback. Pass a short, safe user-facing message and leave API error normalization separate. Sonner provides a labeled dismiss button and a live announcement region. [Sonner Toaster](https://sonner.emilkowal.ski/toaster)
 
 ## Planned dashboard navigation
 

@@ -77,6 +77,12 @@ The client uses the official Vite React JavaScript template and its ESLint setup
 
 Task 11 passed a clean lockfile install, ESLint, the production build, 22 client tests, and 180 backend regression tests on Node.js 24 LTS. Browser checks covered the development home page, rendered Tailwind styles, and navigation from a directly loaded Not Found URL in production preview. On a temporary PostgreSQL 18.7 database, the real Express backend returned HTTP 200 from `/api/v1/health` and `/api/v1/ready` through Vite. The smoke test also checked request IDs, Origin validation, session cookies, and the safe error shown by the normalizer when the upstream API was offline.
 
+### Theme and shared UI
+
+Choose Light, Dark, or System on the Home page. A same-origin startup script applies the saved `wolfsense-theme` preference before React loads. System follows the operating system. ThemeProvider serves the client through Context, and the root Sonner toaster follows the resolved theme. Inter Variable is bundled with the client. See the [design system](docs/design-system.md) for the final palette, component APIs, accessibility rules, and notification usage.
+
+Task 12 verified a clean install, lint, production build, 39 client tests, and 180 backend regression tests on Node.js 24 LTS. Browser checks at 1280px and 375px covered the three theme choices, persistence, startup before React, Home and Not Found navigation, keyboard focus, disabled states, and toast dismissal. Contrast checks passed for the measured normal-text and control-state pairings.
+
 ### Frontend authentication integration
 
 Use the shared Axios instance with paths such as `api.get('/health')`. It uses the relative `/api/v1` base, credentials, a 20-second timeout, and the CSRF header on POST, PUT, PATCH, and DELETE. The error helper preserves safe backend messages, status, code, request ID, validation details, and `Retry-After` seconds. Connection failures, timeouts, cancellations, and unexpected errors are separate outcomes. Rejected requests still reject so the caller can decide how to present them.

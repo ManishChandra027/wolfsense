@@ -1,1 +1,151 @@
 @import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+  --color-background: var(--ws-background);
+  --color-sidebar: var(--ws-sidebar);
+  --color-surface: var(--ws-surface);
+  --color-elevated: var(--ws-elevated);
+  --color-border: var(--ws-border);
+  --color-foreground: var(--ws-foreground);
+  --color-secondary-foreground: var(--ws-secondary-foreground);
+  --color-muted-foreground: var(--ws-muted-foreground);
+  --color-primary: var(--ws-primary);
+  --color-primary-foreground: var(--ws-primary-foreground);
+  --color-primary-hover: var(--ws-primary-hover);
+  --color-primary-active: var(--ws-primary-active);
+  --color-accent: var(--ws-accent);
+  --color-information: var(--ws-information);
+  --color-danger: var(--ws-danger);
+  --color-danger-foreground: var(--ws-danger-foreground);
+  --color-danger-hover: var(--ws-danger-hover);
+  --color-danger-active: var(--ws-danger-active);
+  --color-warning: var(--ws-warning);
+  --color-control-border: var(--ws-control-border);
+  --color-control-hover: var(--ws-control-hover);
+  --color-control-active: var(--ws-control-active);
+  --color-focus: var(--ws-focus);
+  --color-disabled: var(--ws-disabled);
+  --color-disabled-foreground: var(--ws-disabled-foreground);
+  --color-disabled-border: var(--ws-disabled-border);
+  --color-success-surface: var(--ws-success-surface);
+  --color-success-foreground: var(--ws-success-foreground);
+  --color-error-surface: var(--ws-error-surface);
+  --color-error-foreground: var(--ws-error-foreground);
+  --color-warning-surface: var(--ws-warning-surface);
+  --color-warning-foreground: var(--ws-warning-foreground);
+  --color-info-surface: var(--ws-info-surface);
+  --color-info-foreground: var(--ws-info-foreground);
+}
+
+:root {
+  color-scheme: light;
+  --ws-background: #fafafa;
+  --ws-sidebar: #f5f5f5;
+  --ws-surface: #ffffff;
+  --ws-elevated: #f0f0f0;
+  --ws-border: #e5e5e5;
+  --ws-foreground: #171717;
+  --ws-secondary-foreground: #525252;
+  --ws-muted-foreground: #646464;
+  --ws-primary: #047857;
+  --ws-primary-foreground: #ffffff;
+  --ws-primary-hover: #056348;
+  --ws-primary-active: #054d39;
+  --ws-accent: #6d28d9;
+  --ws-information: #1d4ed8;
+  --ws-danger: #b91c1c;
+  --ws-danger-foreground: #ffffff;
+  --ws-danger-hover: #991b1b;
+  --ws-danger-active: #7f1d1d;
+  --ws-warning: #92400e;
+  --ws-control-border: #767676;
+  --ws-control-hover: #ebebeb;
+  --ws-control-active: #e2e2e2;
+  --ws-focus: #047857;
+  --ws-disabled: #f0f0f0;
+  --ws-disabled-foreground: #646464;
+  --ws-disabled-border: #b8b8b8;
+  --ws-success-surface: #e4f5ec;
+  --ws-success-foreground: #065f46;
+  --ws-error-surface: #fce8e8;
+  --ws-error-foreground: #991b1b;
+  --ws-warning-surface: #fff1d4;
+  --ws-warning-foreground: #78350f;
+  --ws-info-surface: #e8efff;
+  --ws-info-foreground: #1e40af;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ws-background: #101010;
+  --ws-sidebar: #111111;
+  --ws-surface: #171717;
+  --ws-elevated: #1c1c1c;
+  --ws-border: #292929;
+  --ws-foreground: #f5f5f5;
+  --ws-secondary-foreground: #a3a3a3;
+  --ws-muted-foreground: #929292;
+  --ws-primary: #10b981;
+  --ws-primary-foreground: #061f17;
+  --ws-primary-hover: #22c992;
+  --ws-primary-active: #0ea574;
+  --ws-accent: #8b5cf6;
+  --ws-information: #3b82f6;
+  --ws-danger: #ef4444;
+  --ws-danger-foreground: #190606;
+  --ws-danger-hover: #f87171;
+  --ws-danger-active: #e24747;
+  --ws-warning: #f59e0b;
+  --ws-control-border: #7f7f7f;
+  --ws-control-hover: #242424;
+  --ws-control-active: #303030;
+  --ws-focus: #34d399;
+  --ws-disabled: #252525;
+  --ws-disabled-foreground: #a3a3a3;
+  --ws-disabled-border: #484848;
+  --ws-success-surface: #11281f;
+  --ws-success-foreground: #6ee7b7;
+  --ws-error-surface: #321b1b;
+  --ws-error-foreground: #fca5a5;
+  --ws-warning-surface: #30230e;
+  --ws-warning-foreground: #fcd34d;
+  --ws-info-surface: #17263c;
+  --ws-info-foreground: #93c5fd;
+}
+
+@layer base {
+  body {
+    @apply min-h-dvh bg-background font-sans text-sm text-foreground antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ws-focus);
+    outline-offset: 2px;
+  }
+}
+
+.wolfsense-toaster[data-sonner-toaster][data-sonner-theme] {
+  @apply font-sans;
+  --normal-bg: var(--ws-surface);
+  --normal-border: var(--ws-border);
+  --normal-text: var(--ws-foreground);
+  --success-bg: var(--ws-success-surface);
+  --success-border: var(--ws-border);
+  --success-text: var(--ws-success-foreground);
+  --error-bg: var(--ws-error-surface);
+  --error-border: var(--ws-border);
+  --error-text: var(--ws-error-foreground);
+  --warning-bg: var(--ws-warning-surface);
+  --warning-border: var(--ws-border);
+  --warning-text: var(--ws-warning-foreground);
+  --info-bg: var(--ws-info-surface);
+  --info-border: var(--ws-border);
+  --info-text: var(--ws-info-foreground);
+}
+
+.wolfsense-toaster [data-sonner-toast][data-styled="true"] [data-close-button] {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-color: var(--ws-control-border);
+}

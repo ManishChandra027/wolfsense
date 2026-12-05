@@ -127,11 +127,15 @@ The independent `client/` npm package uses the Vite React JavaScript template an
 | `src/features/auth/` | Authentication slice and selector, starting with an unknown session and null public user |
 | `src/lib/` | Same-origin Axios instance and UI-independent error normalization |
 | `src/pages/`, `src/routes/` | Public page components and declarative route definitions |
+| `src/components/common/` | Shared native controls, surfaces, indicators, and theme switcher |
+| `src/context/`, `src/hooks/` | ThemeProvider and its consumer hook |
 | `tests/` | Vitest setup and focused render, keyboard, store, and API checks |
 
 The Axios client enforces the relative `/api/v1` prefix and cookie-based access. It applies the CSRF header to unsafe methods and preserves request rejections. Consumers can normalize Axios errors into safe public fields before handling them. Vite serves development on strict port 5173 and forwards the full API path to localhost port 5000. Production requires a same-origin API route and an SPA fallback for page routes. [Client setup and API contracts](../README.md#run-the-frontend)
 
-Task 12 adds the design system's light, dark, and system themes, typography, and reusable `components/common/`. Task 13 adds authentication pages, `components/auth/`, session restoration, and coordinated refresh. Keep passwords and OTPs in local form code and leave all cookies under browser control. Task 14 adds protected layouts. Add `layouts/`, `services/`, `utils/`, `context/`, and other feature modules when the corresponding implementation needs them.
+The same-origin classic script in `public/theme-init.js` resolves theme before the application module loads. `ThemeProvider` reads the persisted preference, subscribes to `prefers-color-scheme` via `useSyncExternalStore`, and applies the resolved root theme before paint. Context drives the theme switcher and the one Sonner toaster. Redux continues to hold the shared authentication state. Keep the pre-mount script allowed by `script-src 'self'` when introducing CSP. Review Sonner's runtime styles when defining the final style policy. [Design system and component APIs](design-system.md)
+
+Task 13 adds authentication pages, `components/auth/`, session restoration, and coordinated refresh. Keep passwords and OTPs in local form code and leave all cookies under browser control. Task 14 adds protected layouts. Add `layouts/`, `services/`, `utils/`, and other feature modules when the corresponding implementation needs them.
 
 ## Later versions
 
