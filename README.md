@@ -47,7 +47,7 @@ Later versions plan to introduce Redis, BullMQ, Socket.IO, Docker, Docker Compos
 
 ## Development status
 
-WolfSense is in V1 development. The Express backend includes registration, database-backed sessions, email verification, password recovery, HTTP liveness, and PostgreSQL readiness. The React frontend foundation includes the public home and Not Found routes, a Redux store, and a shared API client.
+WolfSense is in V1 development. The Express backend includes registration, database-backed sessions, email verification, password recovery, HTTP liveness, and PostgreSQL readiness. The React client integrates those authentication flows and opens a minimal dashboard for verified accounts.
 
 ## Run the frontend
 
@@ -85,6 +85,14 @@ Task 12 verified a clean install, lint, production build, 39 client tests, and 1
 
 ### Frontend authentication integration
 
+| Browser route | Access and purpose |
+| --- | --- |
+| `/` | Public home with sign-in and sign-up links |
+| `/signup`, `/login` | Account creation and sign-in forms |
+| `/verify-email` | An authenticated, unverified account can request and confirm a code |
+| `/forgot-password`, `/verify-reset-otp`, `/reset-password` | Public recovery pages for requesting a code, exchanging it, and setting a new password |
+| `/dashboard` | Verified accounts can view their public account details and sign out |
+
 Use the shared Axios instance with paths such as `api.get('/health')`. It uses the relative `/api/v1` base, credentials, a 20-second timeout, and the CSRF header on POST, PUT, PATCH, and DELETE. The error helper preserves safe backend messages, status, code, request ID, validation details, and `Retry-After` seconds. Connection failures, timeouts, cancellations, and unexpected errors are separate outcomes. Rejected requests still reject so the caller can decide how to present them.
 
 The auth routes below use `/api/v1`. Public user data is `{ id, fullName, email, isEmailVerified }`.
@@ -102,9 +110,13 @@ The auth routes below use `/api/v1`. Public user data is `{ id, fullName, email,
 | `POST /auth/verify-reset-otp` | JSON `email`, `otp` | 200 with `expiresIn` and the restricted reset cookie. |
 | `POST /auth/reset-password` | Restricted reset cookie and JSON `newPassword` | 200, sessions revoked and cookies cleared. The user signs in separately. |
 
-Let the browser manage the HttpOnly access, refresh, and recovery cookies. Keep tokens, passwords, and OTPs out of Redux state and actions, thunk arguments, browser storage, and logs. Redux starts with an unknown session until Task 13 checks it through the backend. Unverified users may sign in. Monitoring features will require email verification. Follow backend error codes such as `INVALID_CREDENTIALS`, `ACCESS_TOKEN_EXPIRED`, `SESSION_INVALID`, `REFRESH_TOKEN_REUSED`, and `INVALID_RESET_CREDENTIAL` in their endpoint context. Network failures leave session validity unknown. [Authentication API responses](#authentication-sessions)
+The browser manages the HttpOnly access, refresh, and recovery cookies. Forms use React Hook Form and Zod and keep passwords and codes in local form state. Redux holds only the session status and confirmed public user. Bootstrap starts with `unknown` and checks `/auth/me`. Confirmed rejection sends users to sign-in. Connectivity and server failures display a retry state on protected pages. [Authentication API responses](#authentication-sessions)
 
-Task 13 will handle session restoration and controlled refresh. Serialize refresh within each tab and coordinate across tabs where supported. Recheck session state after acquiring the cross-tab lock before rotating again. Bound retries and refresh only for eligible protected-request authentication failures. After an ambiguous refresh failure, check session state before attempting another rotation. Ignore stale responses after logout or a newer authentication operation.
+An origin-wide Web Lock serializes refresh and other cookie-changing actions. Inside the lock, a tab checks `/auth/me` before refreshing a missing or expired access cookie. Opted-in protected GET requests can replay once if the same account is still active. A shared storage interlock contains one flag and no account or credential data. If a refresh response is ambiguous, the client rechecks `/auth/me` and leaves the flag in place until an explicit session change. Browsers without Web Locks or usable storage require sign-in after access expires. BroadcastChannel sends a change notification, and receiving tabs confirm their current account with the backend.
+
+Signup and successful password reset return users to sign-in. Recovery exchanges the entered email and code for a scoped HttpOnly cookie. The reset page can reload while that cookie is valid. Its expiry hint is advisory and the server decides whether the cookie can be used. Local auth requires the six migrations, an access-token signing secret, and the trusted localhost origin. Email verification and recovery also need an OTP HMAC secret and SMTP settings. [Backend setup](#run-the-backend)
+
+Task 13 added 33 client tests for the auth screens, route guards, public state, and session concurrency. Live checks used Vite, Express, and a disposable PostgreSQL database with all six migrations. API checks covered signup, verification, password recovery, reset revocation, and sign-out with fake mail. Two Chromium tabs recovered expired access with one refresh request and returned to sign-in after logout in one tab. Chromium also checked the sign-in form, session restoration on reload, light desktop and dark mobile rendering, and the retry state with Express offline. Live SMTP provider verification is pending.
 
 ## Set up PostgreSQL on Windows
 

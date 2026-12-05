@@ -66,11 +66,14 @@ The lowest checked normal-text contrast was 5.19:1 in light and 4.88:1 in dark. 
 | --- | --- |
 | `Button` | Native button props including `type`, defaulting to `button`. `variant` is `primary`, `secondary`, `outline`, `ghost`, or `danger`. `size` is `sm`, `default`, or `lg`. Use `icon`, `loading`, and optional `loadingText`. Provide a label for icon-only buttons. |
 | `Input` | Native input props and React 19 `ref`. Use `invalid` or `aria-invalid` for an invalid appearance. Supports controlled values and `defaultValue`. |
+| `PasswordInput` | Wraps `Input` and preserves its props and ref. The keyboard-accessible show or hide button keeps the value in the same control. Use `visibilityLabel` to distinguish a confirmation field. |
 | `FormField` | One native form control or `Input` child with `label`, optional `id`, `required`, `description`, and a safe `error` string. Preserves the child's ID when supplied and merges existing description IDs. |
 | `Loader` | `size` is `sm`, `default`, or `lg`. The default accessible status is Loading. Use `label={null}` inside an already labeled control. |
 | `Card` | Children and standard div props for a padded surface. |
 | `StatusBadge` | Text children or an `aria-label` as a text fallback. `variant` is `success`, `danger`, `warning`, `info`, or `neutral`. |
 | `ThemeSwitcher` | A native radio group for Light, Dark, and System inside `ThemeProvider`. |
+
+Authentication pages use `AuthFormShell` for the centered, responsive form card and reuse `FormField` for labels and error relationships. OTPs use one text field with a numeric keyboard hint and one-time-code autocomplete, so leading zeros and full-code paste work. Submit buttons display their current action while busy. Field and form errors stay with the form, and success notices use the root toaster.
 
 ## Theme and notifications
 

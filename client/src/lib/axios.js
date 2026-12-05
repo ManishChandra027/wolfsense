@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { normalizeApiError } from './apiHandler.js';
 
 const baseURL = '/api/v1';
 const csrfHeader = 'X-CSRF-Protection';
@@ -29,3 +30,31 @@ api.interceptors.request.use((config) => {
   }
   return config;
 });
+
+// A caller must explicitly opt a protected read in. Auth endpoints handle recovery
+// through the coordinator, so /me and cookie-changing requests cannot recurse.
+export function installSessionRecovery({ capture, isCurrent, retry, reject }) {
+  api.interceptors.request.use((config) => {
+    if (config.sessionRecovery === true && config.method === 'get' &&
+        !config.url?.startsWith('/auth/') && !config.sessionRetried) {
+      config.sessionSnapshot = capture();
+    }
+    return config;
+  });
+
+  api.interceptors.response.use((response) => {
+    const snapshot = response.config?.sessionSnapshot;
+    if (snapshot) isCurrent(snapshot);
+    return response;
+  }, (error) => {
+    const config = error.config;
+    const snapshot = config?.sessionSnapshot;
+    const { status, code } = normalizeApiError(error);
+    if (snapshot && !config.sessionRetried && status === 401 &&
+        ['AUTH_REQUIRED', 'ACCESS_TOKEN_EXPIRED'].includes(code)) {
+      return retry(snapshot, () => api.request({ ...config, sessionRetried: true }));
+    }
+    if (snapshot && status === 401) reject(snapshot, error);
+    throw error;
+  });
+}

@@ -41,6 +41,7 @@ function readValidationDetails(details) {
 }
 
 export function normalizeApiError(error) {
+  if (error instanceof PublicApiError) return error.publicError;
   const result = {
     kind: 'unexpected',
     message: fallbackMessage,
@@ -78,4 +79,11 @@ export function normalizeApiError(error) {
   result.requestId ??= readRequestId(data.requestId);
   if (result.code === 'VALIDATION_ERROR') result.details = readValidationDetails(data.details);
   return result;
+}
+
+export class PublicApiError extends Error {
+  constructor(publicError) {
+    super(publicError.message);
+    this.publicError = publicError;
+  }
 }

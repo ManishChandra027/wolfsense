@@ -119,23 +119,33 @@ The additive migration keeps prior auth tables and data in place. Rollback remov
 
 ## Frontend foundation
 
-The independent `client/` npm package uses the Vite React JavaScript template and Tailwind CSS v4. `src/main.jsx` imports the global stylesheet and mounts React StrictMode, the Redux Provider, and BrowserRouter. `App.jsx` composes `AppRouter`, which owns the home and wildcard Not Found routes. The entry point has no API side effects.
+The independent `client/` npm package uses the Vite React JavaScript template and Tailwind CSS v4. `src/main.jsx` imports the global stylesheet and mounts React StrictMode, the Redux Provider, BrowserRouter, and session bootstrap. `App.jsx` composes the public and guarded routes through `AppRouter`.
 
 | Directory | Responsibility |
 | --- | --- |
 | `src/app/` | Redux store and shared reducers |
-| `src/features/auth/` | Authentication slice and selector, starting with an unknown session and null public user |
+| `src/features/auth/` | In-memory auth state, session bootstrap, and coordinated session changes |
 | `src/lib/` | Same-origin Axios instance and UI-independent error normalization |
-| `src/pages/`, `src/routes/` | Public page components and declarative route definitions |
+| `src/pages/`, `src/routes/` | Page components, declarative route definitions, and session guards |
 | `src/components/common/` | Shared native controls, surfaces, indicators, and theme switcher |
-| `src/context/`, `src/hooks/` | ThemeProvider and its consumer hook |
-| `tests/` | Vitest setup and focused render, keyboard, store, and API checks |
+| `src/components/auth/` | Shared form layout, fields, errors, and sign-out control |
+| `src/services/`, `src/validations/` | Auth endpoint contracts, public response parsing, and form schemas |
+| `src/context/`, `src/hooks/` | Theme context and accessible form submission, action, and cooldown behavior |
+| `tests/` | Vitest setup and focused render, keyboard, store, API, and session concurrency checks |
 
 The Axios client enforces the relative `/api/v1` prefix and cookie-based access. It applies the CSRF header to unsafe methods and preserves request rejections. Consumers can normalize Axios errors into safe public fields before handling them. Vite serves development on strict port 5173 and forwards the full API path to localhost port 5000. Production requires a same-origin API route and an SPA fallback for page routes. [Client setup and API contracts](../README.md#run-the-frontend)
 
 The same-origin classic script in `public/theme-init.js` resolves theme before the application module loads. `ThemeProvider` reads the persisted preference, subscribes to `prefers-color-scheme` via `useSyncExternalStore`, and applies the resolved root theme before paint. Context drives the theme switcher and the one Sonner toaster. Redux continues to hold the shared authentication state. Keep the pre-mount script allowed by `script-src 'self'` when introducing CSP. Review Sonner's runtime styles when defining the final style policy. [Design system and component APIs](design-system.md)
 
-Task 13 adds authentication pages, `components/auth/`, session restoration, and coordinated refresh. Keep passwords and OTPs in local form code and leave all cookies under browser control. Task 14 adds protected layouts. Add `layouts/`, `services/`, `utils/`, and other feature modules when the corresponding implementation needs them.
+### Frontend authentication
+
+The auth service constructs the ten existing API requests, validates public user responses, and exposes safe errors without Axios request configuration or submitted form values. Forms validate with React Hook Form and Zod, map safe backend field errors to their controls, and guard duplicate submissions. Route guards use `unknown`, `authenticated`, `unauthenticated`, and `unavailable` session states. Access to the dashboard also requires the confirmed `isEmailVerified` field. These guards guide navigation. Express still enforces API authorization.
+
+The session coordinator shares one restoration promise per tab and generation. The origin lock covers credential-changing actions, including the recovery-cookie exchange. It confirms `/auth/me` inside the lock before rotating and before replaying an opted-in protected GET. Stale responses from a previous account or operation cannot write new Redux state. Email verification writes confirm the account before submitting once. Login, recovery, and other auth API calls bypass the generic recovery interceptor.
+
+Before sending a rotation request, the client writes a one-bit interlock to local storage. A conclusive response clears it. Following an ambiguous response or a closed tab, a later holder checks access and avoids rotating while the marker remains. An explicit successful session change clears the marker. Without a browser-provided origin lock and shared storage, the coordinator serializes explicit actions within the tab and requires sign-in when access expires. BroadcastChannel notifications contain only a change signal and cause a backend recheck. Tabs without it learn about changes when they restore or use the session.
+
+Task 14 adds application layouts and protected dashboard navigation. [Frontend routes and local configuration](../README.md#frontend-authentication-integration)
 
 ## Later versions
 
