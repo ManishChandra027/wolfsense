@@ -3,7 +3,7 @@ import { ApiError } from '../utils/ApiError.js';
 
 const minute = 60_000;
 
-export function createAuthRateLimits({ processLimit, ipLimit, emailLimit, action }) {
+export function createAuthRateLimits({ processLimit, ipLimit, emailLimit, accountLimit, action }) {
   const options = {
     standardHeaders: 'draft-6',
     legacyHeaders: false,
@@ -31,6 +31,12 @@ export function createAuthRateLimits({ processLimit, ipLimit, emailLimit, action
       windowMs: 15 * minute,
       limit: emailLimit,
       keyGenerator: (request) => request.body.email,
+    }),
+    account: accountLimit === undefined ? undefined : rateLimit({
+      ...options,
+      windowMs: 15 * minute,
+      limit: accountLimit,
+      keyGenerator: (request) => request.auth.userId,
     }),
   };
 }

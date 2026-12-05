@@ -69,17 +69,27 @@ The registration rate limiter uses the library's expiring in-memory stores and r
 
 `monitors_name_trimmed_check` rejects empty names and whitespace at either edge. The `varchar(100)` type bounds the stored name. `monitors_target_url_length_check` bounds the stored URL to 1–2048 characters. `monitors_target_url_scheme_check` checks the HTTP or HTTPS prefix case-insensitively. `monitors_interval_seconds_check` accepts 60, 300, 900, 1800, and 3600 seconds. The default is 300. New monitors are enabled, and future scheduler queries must select enabled monitors only. Availability will be derived from check results. Future updates set `updated_at` explicitly.
 
-Names and target URLs can repeat per owner and across accounts. Distinct monitors can represent different configurations or purposes. Introduce per-user limits and abuse controls with creation. V1 starts with GET requests to public HTTP and HTTPS targets at fixed intervals, which express desired frequency.
+Names and target URLs can repeat per owner and across accounts. Distinct monitors can represent different configurations or purposes. V1 plans GET requests to public HTTP and HTTPS targets at fixed intervals, which express desired frequency.
 
 Monitor routes must require `requireAuth` and `requireVerifiedUser` and use the existing CSRF protection on unsafe methods. Derive `user_id` from the authenticated identity. Every user-facing query must scope by that user ID, including UUID-based reads, updates, and deletes.
 
+### Monitor creation
+
+The create route sets private cache headers and checks CSRF, process and socket-peer limits, the active session, verified email, and the authenticated-account limit. Strict validation accepts the name, target URL, and optional supported interval. The logger records the declared route and stable error code, with no request payload, target URL, or DNS diagnostics. The controller takes the owner from the authenticated session and returns explicit public fields. [API examples and limits](../README.md#create-a-monitor)
+
+The service checks the WHATWG-normalized URL and destination before opening a transaction. The IPv4 policy denies special-purpose, reserved, and multicast blocks. IPv6 uses the IANA global unicast allocations to regional registries, with special-purpose blocks excluded. That policy excludes mapped IPv4, transition addresses, and reserved space and needs review when IANA makes new allocations. [IANA IPv4 special-purpose registry](https://www.iana.org/assignments/iana-ipv4-special-registry/) · [IANA IPv6 special-purpose registry](https://www.iana.org/assignments/iana-ipv6-special-registry/) · [IPv6 global unicast allocations](https://www.iana.org/assignments/ipv6-unicast-address-assignments/)
+
+The DNS resolver queries A and AAAA for the absolute canonical domain name, including address resolution through CNAMEs. It rejects mixed public and non-public results, empty results, and nonexistent domains. A transient failure in either family makes the check unavailable. Each resolution has a three-second cancellation deadline and one attempt per family. Each process permits 16 concurrent domain resolutions, and a slot remains occupied until its queries settle. Literal IPs use the address policy directly. Creation performs DNS admission and persistence.
+
+At READ COMMITTED, the service acquires `FOR NO KEY UPDATE` on the owner row and rechecks verified status. A separate statement takes a fresh snapshot to count the owner's enabled and paused monitors after the lock is granted. The same client inserts only below the 20-monitor quota and commits before returning. This application-level quota depends on each creation path taking the owner lock. Connections and row locks remain available during DNS. The request limiters are local to each process and reset on restart. The PostgreSQL quota persists across restarts and server processes.
+
 ### Outbound request requirements
 
-The database checks stored string length and scheme prefix. Before enabling outbound monitoring, the API and check engine must enforce the following:
+The creation-time DNS result describes the target at admission. Before enabling outbound monitoring, the check engine must enforce the following independently:
 
-- Parse and canonicalize the URL, restrict schemes to HTTP and HTTPS, reject embedded credentials, and enforce a destination port policy.
-- Check DNS results for both IPv4 and IPv6 and reject private, loopback, link-local, reserved, and other non-public destinations. Verify the destination at connection time to prevent DNS rebinding.
-- Restrict redirects or repeat validation for each redirect destination. Bound request duration and resource consumption. Keep application cookies and credentials out of check requests.
+- Revalidate the stored URL and port, resolve both IP families again, and validate every candidate address. Pin the connection to a validated address and prevent fallback to unchecked resolution or addresses.
+- Preserve the target hostname in HTTP Host and TLS server-name handling, and verify TLS certificates. Initially disable redirects or enforce the same checks for each followed destination.
+- Enforce connection, request, response, and total deadlines, cap response size and concurrency, and keep WolfSense cookies, headers, and credentials out of requests. Add deployment network egress controls where practical. [OWASP SSRF prevention guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
 
 The migration runs through the existing locked, transactional CLI as a separate deployment step. Rolling back the seventh migration removes the monitor table, its indexes, and saved monitor data. [Monitor schema and test instructions](../README.md#monitor-database-foundation)
 

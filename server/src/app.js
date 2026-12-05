@@ -4,6 +4,7 @@ import { errorMiddleware, handleErrorFallback } from './middleware/error.middlew
 import { requestLogger } from './middleware/request-logger.middleware.js';
 import authRoutes from './routes/auth.routes.js';
 import healthRoutes from './routes/health.routes.js';
+import monitorRoutes from './routes/monitor.routes.js';
 import { ApiError } from './utils/ApiError.js';
 
 const app = express();
@@ -20,7 +21,7 @@ app.use(cookieParser());
 app.use(apiPrefix, (_request, response, next) => {
   response.locals.routePrefix = apiPrefix;
   next();
-}, healthRoutes, authRoutes);
+}, healthRoutes, authRoutes, monitorRoutes);
 app.use((_request, _response, next) => {
   next(new ApiError(404, 'Route not found', 'ROUTE_NOT_FOUND'));
 });

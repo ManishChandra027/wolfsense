@@ -550,11 +550,66 @@ V1 plans GET availability checks for public HTTP and HTTPS targets. Supported in
 
 Run `npm run migrate:up` from `server/` to apply pending migrations. The CLI uses the base database configuration and runs separately from server startup. When this migration is the latest applied change, `npm run migrate:down` deletes the monitor table, indexes, and monitor rows. The account and authentication schema retains its prior state.
 
-Future monitor APIs must use the authenticated, verified account as the owner and enforce owner scoping on every operation. Unsafe methods use the existing CSRF protection. Per-user limits, URL parsing, and outbound destination controls are described in the [monitor architecture](docs/architecture.md#monitor-configuration).
+Monitor APIs use the authenticated, verified account as the owner and enforce owner scoping. Unsafe methods use the existing CSRF protection. Per-user limits, URL parsing, and outbound destination controls are described in the [monitor architecture](docs/architecture.md#monitor-configuration).
 
 To verify the migration lifecycle, run `node tests/monitors.live.js` from `server/` with `NODE_ENV=test`, an explicit `DATABASE_URL` for a fresh disposable database named `wolfsense_monitors_test` on `127.0.0.1`, and `WOLFSENSE_MONITORS_TEST_PORT` set to its port. The script checks database identity and emptiness before applying migrations. It creates and deletes test data and rolls back the monitor migration. The ordinary `npm test` suite runs independently of PostgreSQL.
 
 Task 15 passed all 180 automated backend tests on Node.js 24. Disposable PostgreSQL 18.7 verified the seven migrations in order, monitor defaults and constraints, duplicate target URLs, deterministic owner-scoped pagination, cascade deletion, and rollback and reapplication with existing auth records preserved. The session lifecycle, email verification, and password reset live suites also passed against fresh databases with all seven migrations.
+
+## Create a monitor
+
+`POST /api/v1/monitors` requires a verified account, an active session cookie, and `X-CSRF-Protection: 1`. Browser requests use a trusted origin. Apply the seven migrations explicitly from `server/` with `npm run migrate:up` before using the endpoint.
+
+```json
+{
+  "name": "Production API",
+  "targetUrl": "https://api.example.com/health",
+  "intervalSeconds": 300
+}
+```
+
+Names are trimmed and accept 1–100 Unicode code points. The URL input and canonical URL each have a 2048-character limit. The request schema accepts only these three fields. Omit `intervalSeconds` for the 300-second default, or select 60, 300, 900, 1800, or 3600 seconds.
+
+On success the API returns HTTP 201 with `Cache-Control: no-store`.
+
+```json
+{
+  "success": true,
+  "message": "Monitor created successfully.",
+  "data": {
+    "monitor": {
+      "id": "19b86f63-3c69-4bf8-8d2f-29883d9d4ef4",
+      "name": "Production API",
+      "targetUrl": "https://api.example.com/health",
+      "intervalSeconds": 300,
+      "isActive": true,
+      "createdAt": "2026-12-06T09:00:00.000Z",
+      "updatedAt": "2026-12-06T09:00:00.000Z"
+    }
+  }
+}
+```
+
+HTTP uses port 80 and HTTPS uses port 443. WHATWG parsing normalizes hostname casing, IDNs, IP literals, and explicit default ports. One terminal hostname dot is removed. The parser preserves path and query semantics and rejects fragments, embedded credentials, and ambiguous authority syntax. Keep credentials and tokens out of URLs and query strings. The service uses the canonical URL for storage. Domain admission requires usable public A or AAAA answers and checks every returned address. Unresolved domains can be retried once DNS is available. Creation saves configuration.
+
+Each account can have 20 monitors, including paused monitors. This is the initial product quota and applies across server processes. The existing in-memory request limiters allow 120 attempts per minute per process, 30 attempts per 15 minutes per socket peer, and 20 attempts per 15 minutes per authenticated account. The limiter sends `Retry-After` on HTTP 429. Its counters reset on restart and apply within each process.
+
+| Status | Error codes |
+| --- | --- |
+| 400 | `VALIDATION_ERROR`, `INVALID_MONITOR_URL`, `MONITOR_TARGET_NOT_ALLOWED` |
+| 401 | Existing authentication errors, including `AUTH_REQUIRED` and `SESSION_INVALID` |
+| 403 | `EMAIL_NOT_VERIFIED` and existing CSRF errors |
+| 409 | `MONITOR_LIMIT_REACHED` |
+| 413 | `PAYLOAD_TOO_LARGE` |
+| 429 | `RATE_LIMITED` |
+| 503 | `MONITOR_DNS_UNAVAILABLE` |
+| 500 | `INTERNAL_SERVER_ERROR` |
+
+Errors include a request ID. Monitor names, raw URLs, query values, and resolver diagnostics stay out of request logs. DNS admission and the ownership lock are described in the [monitor architecture](docs/architecture.md#monitor-creation).
+
+Task 16 passed 271 automated backend tests on Node.js 24, including 91 new tests using mocked DNS and SQL. The live suite on disposable PostgreSQL 18.7 with fake DNS verified canonical storage, verified-account ownership, duplicate targets, paused records, independent quotas, and a last-slot race with one 201 and one 409. An injected commit failure rolled back the insert. The monitor migration and all three authentication live suites also passed on disposable databases.
+
+For the live create suite, apply the seven migrations to a fresh disposable database named `wolfsense_monitor_api_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-create.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_API_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`. It creates test accounts and a test trigger on the disposable database. The suite supplies fake DNS results.
 
 ## Documentation
 
