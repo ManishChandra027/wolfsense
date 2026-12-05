@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { authPolicy } from '../config/auth.js';
+import { withTransaction } from '../db/transaction.js';
 import {
   insertAuthSession,
   lockSessionByRefreshHash,
   revokeAuthSession,
   rotateRefreshHash,
-  withAuthSessionTransaction,
 } from '../repositories/auth-session.repository.js';
 import { findUserForLogin, insertUser } from '../repositories/user.repository.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -70,7 +70,7 @@ export async function refreshSession(token) {
   const invalidRefresh = new ApiError(401, 'Refresh token is invalid.', 'INVALID_REFRESH_TOKEN');
   if (!hash) throw invalidRefresh;
 
-  return withAuthSessionTransaction(async (client) => {
+  return withTransaction(async (client) => {
     const session = await lockSessionByRefreshHash(client, hash);
     if (!session) throw invalidRefresh;
 
@@ -102,7 +102,7 @@ export async function refreshSession(token) {
 export async function logoutSession(refreshToken, accessToken) {
   const hash = hashRefreshToken(refreshToken);
   if (hash) {
-    const foundSession = await withAuthSessionTransaction(async (client) => {
+    const foundSession = await withTransaction(async (client) => {
       const session = await lockSessionByRefreshHash(client, hash);
       if (!session) return false;
 

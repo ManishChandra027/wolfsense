@@ -4,6 +4,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.mock('dotenv', () => ({ default: { config: () => ({}) } }));
 
 const testSecret = randomBytes(32).toString('hex');
+const exampleMail = {
+  SMTP_HOST: 'smtp.example.test', SMTP_PORT: '587', SMTP_SECURE: 'false',
+  SMTP_USER: 'test-user', SMTP_PASS: 'test-password', SMTP_FROM: 'mail@example.test',
+  OTP_HMAC_SECRET: randomBytes(32).toString('hex'),
+};
+
+function configureMail(overrides = {}) {
+  for (const [key, value] of Object.entries({ ...exampleMail, ...overrides })) vi.stubEnv(key, value);
+}
 
 beforeEach(() => {
   vi.resetModules();
@@ -12,6 +21,7 @@ beforeEach(() => {
   vi.stubEnv('LOG_LEVEL', undefined);
   vi.stubEnv('ACCESS_TOKEN_SECRET', testSecret);
   vi.stubEnv('AUTH_TRUSTED_ORIGINS', undefined);
+  for (const key of Object.keys(exampleMail)) vi.stubEnv(key, undefined);
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -59,6 +69,7 @@ it.each([undefined, 'private-invalid-value'])('requires a correctly encoded JWT 
 });
 
 it.each([undefined, 'http://localhost:5173'])('requires explicit HTTPS browser origins in production', async (origins) => {
+  configureMail();
   vi.stubEnv('NODE_ENV', 'production');
   vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wolfsense');
   vi.stubEnv('AUTH_TRUSTED_ORIGINS', origins);
@@ -69,10 +80,45 @@ it.each([undefined, 'http://localhost:5173'])('requires explicit HTTPS browser o
 });
 
 it('reads exact explicitly configured origins in production', async () => {
+  configureMail();
   vi.stubEnv('NODE_ENV', 'production');
   vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wolfsense');
   vi.stubEnv('AUTH_TRUSTED_ORIGINS', 'https://app.example.test, https://api.example.test');
 
   const { env } = await import('../src/config/env.js');
   expect(env.AUTH_TRUSTED_ORIGINS).toEqual(['https://app.example.test', 'https://api.example.test']);
+  expect(env.SMTP_SECURE).toBe(false);
+  expect(env.SMTP_PORT).toBe(587);
+});
+
+it('requires all mail settings in production', async () => {
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wolfsense');
+  vi.stubEnv('AUTH_TRUSTED_ORIGINS', 'https://app.example.test');
+  await expect(import('../src/config/env.js')).rejects.toThrow(
+    'Check SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, SMTP_FROM, OTP_HMAC_SECRET.',
+  );
+});
+
+it.each([
+  ['SMTP_HOST', 'https://private.example.test'],
+  ['SMTP_PORT', '65536'],
+  ['SMTP_SECURE', 'yes'],
+  ['SMTP_FROM', 'invalid-private-sender'],
+  ['SMTP_PASS', undefined],
+  ['OTP_HMAC_SECRET', 'private-invalid-secret'],
+  ['OTP_HMAC_SECRET', testSecret.toUpperCase()],
+])('rejects invalid or missing %s in a mail configuration without exposing values', async (key, value) => {
+  vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wolfsense');
+  configureMail({ [key]: value });
+  await expect(import('../src/config/env.js')).rejects.toThrow(
+    `Invalid server configuration. Check ${key}.`,
+  );
+});
+
+it('supports validated implicit TLS port settings', async () => {
+  vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wolfsense');
+  configureMail({ SMTP_PORT: '465', SMTP_SECURE: 'true' });
+  const { env } = await import('../src/config/env.js');
+  expect(env).toMatchObject({ SMTP_PORT: 465, SMTP_SECURE: true });
 });

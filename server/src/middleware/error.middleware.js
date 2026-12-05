@@ -21,12 +21,16 @@ function toPublicError(error) {
 }
 
 export function errorMiddleware(error, request, response, next) {
-  const { statusCode, message, code, details } = toPublicError(error);
+  const { statusCode, message, code, details, retryAfter } = toPublicError(error);
   response.locals.errorCode = code;
   response.locals.errorStatusCode = statusCode;
 
   if (response.headersSent || response.destroyed) {
     return next(error);
+  }
+
+  if (statusCode === 429 && Number.isSafeInteger(retryAfter) && retryAfter > 0) {
+    response.set('Retry-After', String(retryAfter));
   }
 
   response.status(statusCode).json({

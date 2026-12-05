@@ -211,6 +211,8 @@ All endpoints below use the `/api/v1/auth` prefix and return `Cache-Control: no-
 | `GET /me` | Active access cookie | 200 · Account retrieved successfully. |
 | `POST /refresh` | Current refresh cookie, empty body | 200 · Session refreshed successfully. Replaces both cookies. |
 | `POST /logout` | Refresh or valid access cookie, empty body | 200 · Logout successful. Clears both cookies, including when there is no active session. |
+| `POST /send-verification-otp` | Active access cookie, empty body or `{}` | 200 · SMTP accepted the message, or email is already verified. |
+| `POST /verify-email` | Active access cookie and JSON `{"otp":"048719"}` | 200 · Public user with current verification status. |
 
 Registration, login, current-user retrieval, and refresh return the same public user fields. Logout returns `{"success":true,"message":"Logout successful."}`. For example, get the current user after login in PowerShell.
 
@@ -263,12 +265,77 @@ Deploy the browser and API on the same origin. The planned Vite development prox
 | Login | 180 | 30 | 8 |
 | Refresh | 300 | 60 | |
 | Logout | 180 | 30 | |
+| Send verification OTP | 120 | 20 | |
+| Verify email | 180 | 60 | |
 
 Rate limits are independent by action. HTTP 429 includes `Retry-After` and the request ID. The limiters use the direct socket IPv4 or IPv6 /56 key and ignore forwarded addresses. The in-memory counters reset on restart and are local to each process. Proxy and multi-instance deployments need trusted-proxy policy and shared counters. Email-based limits can temporarily throttle a known account.
 
 ### Session verification
 
 Task 08 passed all 104 automated tests on Node.js 24 LTS. The live suite on a disposable PostgreSQL 18.7 cluster verified migration apply, rollback and reapply, current-user retrieval, rotation and replay, actual row-lock contention, transaction rollback and retry, history constraints, expiration, and health/readiness. The live script is `server/tests/session-lifecycle.live.js`. Run it from `server/` with Node against a fresh migrated disposable database named `wolfsense_session_test` on `127.0.0.1`, with `NODE_ENV=test`, its `DATABASE_URL`, a test signing secret, and `WOLFSENSE_SESSION_TEST_PORT` set to its port.
+
+## Email OTP verification
+
+Run `npm run migrate:up` from `server/` to create `email_verification_challenges`. Apply it before starting the API version that uses it. Registration and login continue to work for unverified users.
+
+Set the following values in the ignored local `.env` or production secret store. In development the app can run with SMTP unset. An unverified account requesting a code in that configuration receives `503 EMAIL_SERVICE_UNAVAILABLE`. Production requires the full configuration.
+
+| Variable | Value |
+| --- | --- |
+| `SMTP_HOST`, `SMTP_PORT` | Provider hostname and TCP port, commonly 587 for STARTTLS or 465 for implicit TLS |
+| `SMTP_SECURE` | `false` for mandatory STARTTLS or `true` for implicit TLS |
+| `SMTP_USER`, `SMTP_PASS` | Provider authentication credentials |
+| `SMTP_FROM` | Provider-authorized sender email address, such as `verification@example.com` |
+| `OTP_HMAC_SECRET` | A separate random 32-byte key encoded as 64 hexadecimal characters |
+
+Generate the OTP key independently of the access-token key.
+
+```powershell
+$env:OTP_HMAC_SECRET = node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+The Nodemailer transport starts on the first send and requires authenticated SMTP with TLS and certificate verification. DNS, connection, greeting, and socket waits are limited. A ten-second deadline aborts the SMTP operation. Application startup, health, readiness, and the session endpoints make no SMTP calls. Migrations use only the base database configuration. [Nodemailer SMTP transport](https://nodemailer.com/smtp)
+
+### Request and verify a code
+
+Send `X-CSRF-Protection: 1` and the active access cookie with both requests. Use the same cookie session from the login example above.
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "$authUrl/send-verification-otp" -Headers $csrf -WebSession $authSession
+Invoke-RestMethod -Method Post -Uri "$authUrl/verify-email" -Headers $csrf -WebSession $authSession `
+  -ContentType 'application/json' -Body '{"otp":"048719"}'
+```
+
+The request route uses the current email from PostgreSQL. It rejects recipient fields. After SMTP accepts the email, it returns the following response. The code expires 600 seconds from challenge creation. SMTP acceptance does not confirm inbox delivery.
+
+```json
+{
+  "success": true,
+  "message": "Verification code sent.",
+  "data": { "expiresIn": 600, "resendAfter": 60 }
+}
+```
+
+Verification accepts exactly one six-digit string, including leading zeros. A successful response returns the same public user fields as `/me`, with `isEmailVerified: true` and message `Email verified successfully.`. Existing cookies remain usable. Already verified accounts receive `200` with `Email is already verified.`. The send route returns `data.alreadyVerified: true`, and the verify route returns the public user.
+
+| Condition | Response |
+| --- | --- |
+| Invalid input or unavailable, expired, mismatched, or incorrect challenge | `400 VALIDATION_ERROR` or `400 OTP_INVALID` |
+| Resend before 60 seconds | `429 OTP_RESEND_COOLDOWN` with `Retry-After` |
+| Five send requests in the last 60 minutes | `429 OTP_SEND_LIMIT` with `Retry-After` |
+| Fifth incorrect guess on one challenge | `429 OTP_ATTEMPTS_EXHAUSTED`. The challenge is invalidated. |
+| Ten incorrect guesses across recent challenges on the account | `429 OTP_VERIFICATION_LIMIT` with `Retry-After` |
+| SMTP unavailable or delivery fails | `503 EMAIL_SERVICE_UNAVAILABLE` or `503 EMAIL_DELIVERY_FAILED` |
+
+Account limits persist across sessions and server restarts. The verification limit counts all failed attempts on a challenge for 60 minutes after its latest failure. Earlier attempts on that challenge can count for slightly longer. Requesting a new code invalidates the previous challenge, including an expired outstanding one. A failed send consumes quota and cooldown. It conditionally invalidates its own challenge if the challenge is still outstanding. A timeout can occur after a provider accepted the message, so a late email may contain an unusable code. If the database cannot record the invalidation, the API returns a safe `500` and the challenge can remain valid until expiry or replacement.
+
+Future frontend code should respect `Retry-After`, preserve the OTP as a string, and handle delayed emails. Fetch `/me` to refresh display state after successful verification. Future protected business routes can use `requireAuth` followed by `requireVerifiedUser`, which returns `403 EMAIL_NOT_VERIFIED` to authenticated users with unverified email. Email verification establishes mailbox access.
+
+### OTP testing
+
+`npm test` runs with mocked SMTP and no running database. Task 09 passed all 144 tests on Node.js 24 LTS. A separate disposable PostgreSQL 18.7 cluster passed the live OTP concurrency, attempt, quota, rollback, and session checks with a controlled fake transport. Real provider delivery is pending.
+
+Run `node tests/email-verification.live.js` from `server/` only against a fresh migrated disposable PostgreSQL database named `wolfsense_otp_test` on `127.0.0.1`. Set `NODE_ENV=test`, its `DATABASE_URL`, `WOLFSENSE_OTP_TEST_PORT` to its port, separate test signing and HMAC keys, and fake SMTP settings with `SMTP_HOST=smtp.example.test`. The script uses fake delivery even with those settings.
 
 ## Database troubleshooting
 

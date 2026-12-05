@@ -1,4 +1,5 @@
 import { loginUser, logoutSession, refreshSession, registerUser } from '../services/auth.service.js';
+import { requestEmailVerification, verifyEmailCode } from '../services/email-verification.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { accessCookie, clearAuthCookies, refreshCookie, setAuthCookies } from '../utils/authCookies.js';
 
@@ -50,4 +51,22 @@ export async function logout(request, response) {
   await logoutSession(request.cookies[refreshCookie.name], request.cookies[accessCookie.name]);
   clearAuthCookies(response);
   response.status(200).json({ success: true, message: 'Logout successful.' });
+}
+
+export async function sendVerificationOtp(request, response) {
+  const data = await requestEmailVerification(request.auth.userId);
+  response.status(200).json({
+    success: true,
+    message: data.alreadyVerified ? 'Email is already verified.' : 'Verification code sent.',
+    data,
+  });
+}
+
+export async function verifyEmail(request, response) {
+  const { user, alreadyVerified } = await verifyEmailCode(request.auth.userId, request.body.otp);
+  response.status(200).json({
+    success: true,
+    message: alreadyVerified ? 'Email is already verified.' : 'Email verified successfully.',
+    data: { user },
+  });
 }

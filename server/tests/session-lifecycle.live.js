@@ -97,9 +97,10 @@ async function race(session, ...actions) {
 let stage = 'disposable database identity';
 try {
   const { rows: [identity] } = await db.query(
-    `SELECT current_database() AS name, count(*)::integer AS migrations FROM public.pgmigrations`,
+    `SELECT current_database() AS name,
+            to_regclass('public.auth_refresh_token_history') IS NOT NULL AS "hasHistory"`,
   );
-  assert.deepEqual(identity, { name: 'wolfsense_session_test', migrations: 4 });
+  assert.deepEqual(identity, { name: 'wolfsense_session_test', hasHistory: true });
   const { rows: [empty] } = await db.query('SELECT count(*)::integer AS count FROM public.users');
   assert.equal(empty.count, 0, 'Use a fresh disposable database.');
 

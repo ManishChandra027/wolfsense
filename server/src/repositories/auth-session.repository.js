@@ -26,26 +26,6 @@ export async function findActiveSession(sessionId, userId) {
   return rows[0];
 }
 
-export async function withAuthSessionTransaction(work) {
-  const client = await getPool().connect();
-  let discardClient = false;
-  try {
-    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    try {
-      await client.query('ROLLBACK');
-    } catch {
-      discardClient = true;
-    }
-    throw error;
-  } finally {
-    client.release(discardClient);
-  }
-}
-
 export async function lockSessionByRefreshHash(client, hash) {
   // Resolve the immutable ID in one snapshot. After a lock wait, PostgreSQL can
   // return the updated row even if the digest moved from current to history.

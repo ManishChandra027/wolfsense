@@ -58,6 +58,7 @@ The registration rate limiter uses the library's expiring in-memory stores and r
 | `users` | Store registered account identities and password hashes. | UUID, full name, unique normalized email, password hash, nullable email verification timestamp, and created and updated timestamps. Implemented. |
 | `auth_sessions` | Store independent login sessions. | UUID, indexed user FK with cascade delete, unique SHA-256 refresh digest, expiration and optional revocation, and created and updated timestamps. Implemented. |
 | `auth_refresh_token_history` | Resolve consumed credentials to the session to revoke on replay. | Lowercase hex SHA-256 digest as text primary key with a format check, indexed required session UUID FK with cascade delete, and required `consumed_at` timestamptz. Implemented. |
+| `email_verification_challenges` | Track email OTPs and persistent account limits. | UUID, indexed user FK with cascade delete, target email, HMAC digest, attempt count, last failed timestamp, and creation, expiry, consumption, and invalidation timestamps. A partial unique index allows at most one outstanding challenge per user. Implemented. |
 | `monitors` | Store a user's monitoring configuration. | ID, owner via `user_id`, name, target URL, check interval, active or paused state, created and updated timestamps. A user can own many monitors. |
 | `monitor_checks` | Store each monitor's check results for history and analytics. | ID, `monitor_id`, check timestamp, outcome, nullable HTTP status and response duration, and an optional safe failure category. A monitor can have many checks. |
 
@@ -87,11 +88,21 @@ The additive history migration preserves existing sessions and requires only the
 
 Strict single-use rotation can force a new login after overlapping legitimate refreshes or a lost commit response. Clients should serialize refresh across concurrent requests and tabs. For PostgreSQL lock behavior behind this design, see [Read Committed isolation](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED).
 
+## Email verification
+
+The send and verify routes use the existing CSRF protection, action-specific process and socket-IP limits, and database-backed authentication. They load the current account under a user row lock. The service reads database time after acquiring the lock and uses it for the cooldown and account limits. The same lock orders resend and verification from different sessions or processes.
+
+Issuance checks persisted recent sends, invalidates the prior outstanding challenge, and stores the replacement before sending mail. `crypto.randomInt()` generates six decimal digits with leading zeros preserved. PostgreSQL stores a hex HMAC-SHA256 digest with a separate key, bound to the purpose, user UUID, challenge UUID, and OTP using an encoded tuple. Verification compares fixed-length digest bytes in constant time. The issued email must still match the account email at verification time.
+
+The mail service only receives a destination from the account query and a generated code. It uses a shared lazy Nodemailer transport with authenticated TLS and a bounded send deadline. SMTP starts after the transaction commits and releases its client. On failure, one conditional update can invalidate only the original, still-outstanding challenge. That update leaves a newer or already consumed challenge untouched. Persistent quotas include failed sends. SMTP can accept a message before the client times out, so the application cannot infer inbox delivery.
+
+Verification locks the outstanding challenge after locking the user. An incorrect guess updates the challenge counter and must commit before the response. The fifth incorrect guess invalidates the row. The per-account limit sums attempts from challenges whose most recent failure is within 60 minutes, including invalidated challenges. On success, the same transaction consumes the OTP and updates `users.email_verified_at` and `updated_at`. The unique index prevents any other outstanding challenge at that point. Concurrent repeats return the already-verified result. Authentication derives verification state from PostgreSQL, so existing sessions see the update without new tokens. Future business routes should place `requireVerifiedUser` after `requireAuth`. Verification only establishes access to the registered mailbox.
+
+The challenge migration leaves the users schema and existing accounts intact. Its rollback removes only the challenge table. A future cleanup job can delete small batches of expired or terminal challenges after both the issuance time and latest failed-attempt time fall outside their respective 60-minute windows. Apply database migrations as a separate step before startup. [Setup and API contracts](../README.md#email-otp-verification)
+
 ## Planned authentication
 
-- Email verification will use a six-digit OTP, a server-enforced 60-second resend cooldown, a ten-minute expiration, limited attempts, keyed OTP digests, and atomic consumption. Monitoring operations will require verified email.
 - Password recovery will have three steps. Request an OTP, verify it to obtain temporary reset authorization, then submit a new password with that authorization. Password changes will support session revocation. Profile and security settings will expose the account controls.
-- A future migration may add `auth_challenges`.
 
 ## Planned frontend
 

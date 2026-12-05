@@ -23,3 +23,12 @@ export async function findUserForLogin(email) {
 
   return rows[0];
 }
+
+export async function markEmailVerified(client, userId, verifiedAt) {
+  const { rows: [user] } = await client.query(
+    `UPDATE public.users SET email_verified_at = $2, updated_at = $2 WHERE id = $1
+     RETURNING id, full_name AS "fullName", email, (email_verified_at IS NOT NULL) AS "isEmailVerified"`,
+    [userId, verifiedAt],
+  );
+  return user;
+}

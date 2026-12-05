@@ -6,6 +6,8 @@ const sensitiveFields = [
   'accessToken', 'access_token', 'refreshToken', 'refresh_token',
   'refreshTokenHash', 'refresh_token_hash', 'tokenHash', 'token_hash',
   'ACCESS_TOKEN_SECRET', 'accessTokenSecret',
+  'otp', 'otpHash', 'otp_hash', 'OTP_HMAC_SECRET', 'otpHmacSecret',
+  'SMTP_USER', 'SMTP_PASS', 'smtpUser', 'smtpPass', 'mailText', 'mailHtml',
   'apiKey', 'api_key', 'DATABASE_URL', 'databaseUrl', 'connectionString',
 ];
 

@@ -23,6 +23,7 @@
     "express-rate-limit": "^8.7.5",
     "jsonwebtoken": "^9.0.3",
     "node-pg-migrate": "9.0.1",
+    "nodemailer": "^10.6.3",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
