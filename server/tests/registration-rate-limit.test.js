@@ -15,6 +15,7 @@ vi.mock('../src/config/logger.js', async (importOriginal) => {
 vi.mock('../src/services/auth.service.js', () => ({ registerUser }));
 
 const endpoint = '/api/v1/auth/register';
+const post = (path = endpoint) => request(app).post(path).set('X-CSRF-Protection', '1');
 const fullName = 'Example User';
 const password = 'sample passphrase for limiting';
 
@@ -35,9 +36,9 @@ function expectLimit(response) {
 }
 
 it('limits normalized emails and direct peers before hashing, ignoring forged forwarded headers', async () => {
-  const send = (email) => request(app).post(endpoint).send({ fullName, email, password });
+  const send = (email) => post().send({ fullName, email, password });
   await send('not-an-email').expect(400);
-  await request(app).post(endpoint).send([]).expect(400);
+  await post().send([]).expect(400);
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
     await send('  ACCOUNT@Example.Test  ').expect(201);

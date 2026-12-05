@@ -11,6 +11,10 @@ const apiPrefix = '/api/v1';
 
 app.disable('x-powered-by');
 app.use(requestLogger);
+app.use(`${apiPrefix}/auth`, (_request, response, next) => {
+  response.set('Cache-Control', 'no-store');
+  next();
+});
 app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
 app.use(apiPrefix, (_request, response, next) => {

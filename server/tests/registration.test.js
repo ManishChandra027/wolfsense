@@ -20,6 +20,7 @@ vi.mock('../src/middleware/registration-rate-limit.middleware.js', () => {
 });
 
 const endpoint = '/api/v1/auth/register';
+const post = (path = endpoint) => request(app).post(path).set('X-CSRF-Protection', '1');
 const credentials = { fullName: 'Example User', email: 'user@example.test', password: '  example password 🐺  ' };
 const user = {
   id: 'a5ec5cc0-11d2-4d71-b05f-70cedc77d159',
@@ -44,7 +45,7 @@ function expectError(response, code) {
 
 describe('POST /api/v1/auth/register', () => {
   it('normalizes email and name, hashes the exact password, and returns only public fields', async () => {
-    const response = await request(app).post(endpoint)
+    const response = await post()
       .send({ ...credentials, fullName: '  Example User  ', email: '  USER@Example.Test  ' }).expect(201);
 
     expect(response.body).toEqual({
@@ -85,7 +86,7 @@ describe('POST /api/v1/auth/register', () => {
     ['non-object body', [], 'body'],
     ['unexpected field', { ...credentials, 'private-key-marker': 'private-value-marker' }, 'body'],
   ])('rejects %s before hitting the database', async (_label, body, field) => {
-    const response = await request(app).post(endpoint).send(body).expect(400);
+    const response = await post().send(body).expect(400);
     expectError(response, 'VALIDATION_ERROR');
     expect(response.body.details).toEqual([{ field, message: expect.any(String) }]);
     expect(query).not.toHaveBeenCalled();
@@ -99,7 +100,7 @@ describe('POST /api/v1/auth/register', () => {
       code: '23505', constraint: 'users_email_key',
     }));
 
-    const response = await request(app).post(endpoint).send(credentials).expect(409);
+    const response = await post().send(credentials).expect(409);
     expectError(response, 'EMAIL_ALREADY_REGISTERED');
     expect(logs.map((line) => JSON.parse(line))).toEqual([expect.objectContaining({
       requestId: response.body.requestId, path: endpoint, statusCode: 409, code: 'EMAIL_ALREADY_REGISTERED',
@@ -114,8 +115,8 @@ describe('POST /api/v1/auth/register', () => {
     query.mockResolvedValueOnce({ rows: [user] }).mockRejectedValueOnce(duplicate);
 
     const responses = await Promise.all([
-      request(app).post(endpoint).send(credentials),
-      request(app).post(endpoint).send({ ...credentials, email: 'USER@EXAMPLE.TEST' }),
+      post().send(credentials),
+      post().send({ ...credentials, email: 'USER@EXAMPLE.TEST' }),
     ]);
     expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
     expect(query.mock.calls.map(([, [, email]]) => email)).toEqual([user.email, user.email]);
@@ -129,7 +130,7 @@ describe('POST /api/v1/auth/register', () => {
   ])('returns only a safe 500 for database failures', async (errorFields) => {
     const message = 'postgresql://private-user:private-password@private-db/credentials';
     query.mockRejectedValueOnce(Object.assign(new Error(message), errorFields));
-    const response = await request(app).post(endpoint).send(credentials).expect(500);
+    const response = await post().send(credentials).expect(500);
     expectError(response, 'INTERNAL_SERVER_ERROR');
     expect(response.body.message).toBe('Internal server error');
     expect(response.text + logs.join('')).not.toMatch(/private-user|private-password|private-db|users_pkey|password_hash|"stack"/);

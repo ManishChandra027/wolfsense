@@ -26,7 +26,7 @@ export function createAuthRateLimits({ processLimit, ipLimit, emailLimit, action
       limit: ipLimit,
       keyGenerator: (request) => ipKeyGenerator(request.socket.remoteAddress ?? 'unknown'),
     }),
-    email: rateLimit({
+    email: emailLimit === undefined ? undefined : rateLimit({
       ...options,
       windowMs: 15 * minute,
       limit: emailLimit,
@@ -37,4 +37,12 @@ export function createAuthRateLimits({ processLimit, ipLimit, emailLimit, action
 
 export const loginLimits = createAuthRateLimits({
   processLimit: 180, ipLimit: 30, emailLimit: 8, action: 'login',
+});
+
+export const refreshLimits = createAuthRateLimits({
+  processLimit: 300, ipLimit: 60, action: 'refresh',
+});
+
+export const logoutLimits = createAuthRateLimits({
+  processLimit: 180, ipLimit: 30, action: 'logout',
 });

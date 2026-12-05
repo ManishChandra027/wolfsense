@@ -170,6 +170,7 @@ Apply the users migrations with `npm run migrate:up` from `server/`. Start the b
 
 ```powershell
 Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/v1/auth/register `
+  -Headers @{ 'X-CSRF-Protection' = '1' } `
   -ContentType 'application/json' `
   -Body (@{ fullName = 'Example User'; email = 'user@example.com'; password = 'example-secure-password' } | ConvertTo-Json)
 ```
@@ -197,16 +198,37 @@ Registration stores salted Argon2id hashes with 19 MiB of memory, two passes, an
 
 Registration is limited to 120 requests per minute per process, 10 per 15 minutes per direct IPv4 peer or IPv6 /56 subnet, and 5 per 15 minutes per normalized email. A blocked request returns HTTP 429 with `RATE_LIMITED` and a `Retry-After` header. The app uses the socket address and ignores forwarded IP headers. Limits are stored in memory and reset on restart. Use shared rate-limit storage before horizontal scaling. Configure an explicit trusted-proxy policy before relying on client IPs behind a proxy.
 
-## Login and sessions
+## Authentication sessions
 
-Run `npm run migrate:up` to create `auth_sessions` before trying login. It stores the session UUID, user UUID, unique refresh token hash, expiration, optional revocation time, and creation and update times. A user can have multiple sessions. Deleting a user cascades to their sessions. Rolling back this migration drops the sessions table and preserves user accounts.
+Run `npm run migrate:up` from `server/` before starting the API. The session migration creates `auth_sessions`. The history migration adds `auth_refresh_token_history` for consumed refresh digests and preserves existing accounts and sessions. The server also requires `ACCESS_TOKEN_SECRET`, a hex string generated from 32 random bytes. Follow the local setup above to set it in the ignored `.env`.
 
-Send `POST /api/v1/auth/login` with a JSON body containing only `email` and `password`. Emails use the registration normalization rules. Login accepts passwords of 1–128 Unicode characters and verifies them as supplied. Successful login returns HTTP 200 with an account payload:
+All endpoints below use the `/api/v1/auth` prefix and return `Cache-Control: no-store`. Each POST requires `X-CSRF-Protection: 1`.
+
+| Method and path | Body or credential | Success |
+| --- | --- | --- |
+| `POST /register` | JSON with `fullName`, `email`, and `password` | 201 · Account created successfully. |
+| `POST /login` | JSON with `email` and `password` | 200 · Login successful. Sets both cookies. |
+| `GET /me` | Active access cookie | 200 · Account retrieved successfully. |
+| `POST /refresh` | Current refresh cookie, empty body | 200 · Session refreshed successfully. Replaces both cookies. |
+| `POST /logout` | Refresh or valid access cookie, empty body | 200 · Logout successful. Clears both cookies, including when there is no active session. |
+
+Registration, login, current-user retrieval, and refresh return the same public user fields. Logout returns `{"success":true,"message":"Logout successful."}`. For example, get the current user after login in PowerShell.
+
+```powershell
+$authUrl = 'http://localhost:5000/api/v1/auth'
+$csrf = @{ 'X-CSRF-Protection' = '1' }
+Invoke-RestMethod -Method Post -Uri "$authUrl/login" -Headers $csrf `
+  -ContentType 'application/json' -SessionVariable authSession `
+  -Body (@{ email = 'user@example.com'; password = 'example-secure-password' } | ConvertTo-Json)
+Invoke-RestMethod -Uri "$authUrl/me" -WebSession $authSession
+Invoke-RestMethod -Method Post -Uri "$authUrl/refresh" -Headers $csrf -WebSession $authSession
+Invoke-RestMethod -Method Post -Uri "$authUrl/logout" -Headers $csrf -WebSession $authSession
+```
 
 ```json
 {
   "success": true,
-  "message": "Login successful.",
+  "message": "Account retrieved successfully.",
   "data": {
     "user": {
       "id": "a5ec5cc0-11d2-4d71-b05f-70cedc77d159",
@@ -218,20 +240,35 @@ Send `POST /api/v1/auth/login` with a JSON body containing only `email` and `pas
 }
 ```
 
-An unknown email and a wrong password both return HTTP 401 with `INVALID_CREDENTIALS`. Unverified accounts can log in. Successful account responses use `Cache-Control: no-store`. The access and refresh credentials are delivered in host-only cookies. Both are HttpOnly, SameSite=Lax, and Secure in production.
+Login normalizes email the same way as registration and accepts passwords of 1–128 Unicode characters as supplied. An unknown email and a wrong password both return HTTP 401 with `INVALID_CREDENTIALS`. The dummy Argon2id check for unknown emails reduces timing differences. Unverified accounts can authenticate. Both cookies are host-only, HttpOnly, SameSite=Lax, and Secure in production.
 
 | Cookie | Path | Lifetime | Purpose |
 | --- | --- | --- | --- |
-| `accessToken` | `/api/v1` | 15 minutes | HS256 JWT with `sub`, `sid`, `iat`, `exp`, issuer `wolfsense`, and audience `wolfsense-api` |
-| `refreshToken` | `/api/v1/auth` | 7 days | Opaque URL-safe token from 32 random bytes. PostgreSQL stores the SHA-256 digest. |
+| `accessToken` | `/api/v1` | Up to 15 minutes, capped at session expiry | HS256 JWT with `sub`, `sid`, `iat`, `exp`, issuer `wolfsense`, and audience `wolfsense-api` |
+| `refreshToken` | `/api/v1/auth` | Remaining time until the original seven-day expiry | Canonical base64url token from 32 random bytes. PostgreSQL stores its SHA-256 digest. |
 
-Login allows 180 attempts per minute per process, 30 per 15 minutes per direct IPv4 peer or IPv6 /56 subnet, and 8 per 15 minutes per normalized email. These counters are independent of registration and count successful as well as failed attempts. Blocked requests return HTTP 429 with `Retry-After`. A known email can be temporarily throttled by repeated attempts from another caller. The stores reset when the process restarts. Scaling requires shared storage, and proxy deployments require an explicit policy before using forwarded client IPs.
+`/me` verifies the JWT signature, claims, and expiry, then loads the current public account fields from PostgreSQL for a matching, unrevoked, unexpired session. HTTP 401 codes are `AUTH_REQUIRED`, `INVALID_ACCESS_TOKEN`, `ACCESS_TOKEN_EXPIRED`, and `SESSION_INVALID`.
 
-A supplied browser `Origin` must exactly match a trusted origin or login returns HTTP 403. Clients without an Origin header can submit JSON directly. Deploy browser and API on the same site, preferably the same origin. Task 08 will add CSRF protection for cookie-authenticated state-changing requests, session-backed authentication middleware, rotation, logout, and current-user retrieval.
+`/refresh` works with an expired or absent access cookie. One PostgreSQL transaction locks the session, checks the digest against current state, records the consumed digest, and stores the replacement. Cookies are set after commit. If a consumed digest is presented, the server commits revocation of that session, clears both cookies, logs a sanitized event, and returns HTTP 401 with `REFRESH_TOKEN_REUSED`. Other refresh errors use `REFRESH_REQUIRED`, `INVALID_REFRESH_TOKEN`, or `SESSION_INVALID`. Strict single-use rotation means overlapping refresh requests, or retrying a refresh whose successful response was lost, can require a new login. Future frontend code must serialize refresh and coordinate across browser tabs where practical.
 
-The dummy Argon2id verification for unknown accounts reduces obvious timing differences, but database and runtime differences can still affect response times. JWT payloads are signed and readable.
+`/logout` revokes the session identified by the refresh credential, including one consumed by a concurrent rotation. If the refresh cookie cannot identify a session, logout can use a verified, unexpired access JWT instead. Other sessions stay active. A database revocation failure returns a safe HTTP 500 and leaves the cookies available for a retry. Authentication errors carry the server-generated request ID.
 
-Task 07 passed all 63 automated tests on Node.js 24 LTS. A disposable PostgreSQL 18.7 instance verified all migrations, login and cookies in both runtime configurations, independent sessions, credential-safe logs, and rollback that preserved the existing user.
+### CSRF and request limits
+
+Deploy the browser and API on the same origin. The planned Vite development proxy will forward `/api/v1` to Express. Send `X-CSRF-Protection: 1` with every state-changing auth request, including from non-browser clients. A supplied `Origin` must exactly match `AUTH_TRUSTED_ORIGINS`. Literal `null` and any Fetch Metadata marked `cross-site` are rejected. These checks return HTTP 403 with `CSRF_HEADER_REQUIRED`, `UNTRUSTED_ORIGIN`, or `CROSS_SITE_REQUEST`. The header works through browser restrictions on cross-origin custom headers. It is public and supplies no authentication. Credentialed CORS is disabled.
+
+| Action | Per process per minute | Per direct IP per 15 minutes | Per normalized email per 15 minutes |
+| --- | ---: | ---: | ---: |
+| Register | 120 | 10 | 5 |
+| Login | 180 | 30 | 8 |
+| Refresh | 300 | 60 | |
+| Logout | 180 | 30 | |
+
+Rate limits are independent by action. HTTP 429 includes `Retry-After` and the request ID. The limiters use the direct socket IPv4 or IPv6 /56 key and ignore forwarded addresses. The in-memory counters reset on restart and are local to each process. Proxy and multi-instance deployments need trusted-proxy policy and shared counters. Email-based limits can temporarily throttle a known account.
+
+### Session verification
+
+Task 08 passed all 104 automated tests on Node.js 24 LTS. The live suite on a disposable PostgreSQL 18.7 cluster verified migration apply, rollback and reapply, current-user retrieval, rotation and replay, actual row-lock contention, transaction rollback and retry, history constraints, expiration, and health/readiness. The live script is `server/tests/session-lifecycle.live.js`. Run it from `server/` with Node against a fresh migrated disposable database named `wolfsense_session_test` on `127.0.0.1`, with `NODE_ENV=test`, its `DATABASE_URL`, a test signing secret, and `WOLFSENSE_SESSION_TEST_PORT` set to its port.
 
 ## Database troubleshooting
 

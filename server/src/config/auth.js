@@ -4,4 +4,5 @@ export const authPolicy = {
   jwtAlgorithm: 'HS256',
   jwtIssuer: 'wolfsense',
   jwtAudience: 'wolfsense-api',
+  csrfHeader: 'X-CSRF-Protection',
 };

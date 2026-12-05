@@ -43,7 +43,7 @@ The request logger records one terminal event per request. The shared Pino logge
 
 ## User registration
 
-The route applies global and direct-peer rate limits, then validates the JSON body with reusable Zod middleware. A normalized-email limit runs after validation. The controller passes validated data to the service. The shared password utility hashes with Argon2id using 19 MiB of memory, two passes, and one lane. The users repository inserts the trimmed name, normalized email, and encoded password hash through the shared pool. It selects the UUID, name, email, and verification status for the controller's HTTP 201 response. Verification status is derived from the nullable timestamp.
+The route checks CSRF protection and applies global and direct-peer rate limits, then validates the JSON body with reusable Zod middleware. A normalized-email limit runs after validation. The controller passes validated data to the service. The shared password utility hashes with Argon2id using 19 MiB of memory, two passes, and one lane. The users repository inserts the trimmed name, normalized email, and encoded password hash through the shared pool. It selects the UUID, name, email, and verification status for the controller's HTTP 201 response. Verification status is derived from the nullable timestamp.
 
 PostgreSQL enforces the named `users_email_key` unique constraint. The service maps only that unique violation to HTTP 409, so concurrent attempts need no preliminary lookup. Other database failures use the centralized generic 500 response. The app logs only the registration request's usual metadata and error code.
 
@@ -57,6 +57,7 @@ The registration rate limiter uses the library's expiring in-memory stores and r
 | --- | --- | --- |
 | `users` | Store registered account identities and password hashes. | UUID, full name, unique normalized email, password hash, nullable email verification timestamp, and created and updated timestamps. Implemented. |
 | `auth_sessions` | Store independent login sessions. | UUID, indexed user FK with cascade delete, unique SHA-256 refresh digest, expiration and optional revocation, and created and updated timestamps. Implemented. |
+| `auth_refresh_token_history` | Resolve consumed credentials to the session to revoke on replay. | Lowercase hex SHA-256 digest as text primary key with a format check, indexed required session UUID FK with cascade delete, and required `consumed_at` timestamptz. Implemented. |
 | `monitors` | Store a user's monitoring configuration. | ID, owner via `user_id`, name, target URL, check interval, active or paused state, created and updated timestamps. A user can own many monitors. |
 | `monitor_checks` | Store each monitor's check results for history and analytics. | ID, `monitor_id`, check timestamp, outcome, nullable HTTP status and response duration, and an optional safe failure category. A monitor can have many checks. |
 
@@ -64,17 +65,30 @@ Monitor entities remain planned. Their migrations will establish concrete types,
 
 ## Login and session creation
 
-The router checks a supplied browser Origin against an exact allowlist, then applies process and socket-IP limits. Zod validates the login body and normalizes the email before the email limiter runs. The service loads the account's credential record, verifies with Argon2id, and uses a dummy hash when no account exists. Only verified credentials reach session creation.
+The router checks the CSRF header, Origin, and Fetch Metadata, then applies process and socket-IP limits. Zod validates the login body and normalizes the email before the email limiter runs. The service loads the account's credential record, verifies with Argon2id, and uses a dummy hash when no account exists. Only verified credentials reach session creation.
 
-The service assigns a session UUID and creates the opaque refresh credential from 32 random bytes. It signs a 15-minute HS256 access token with the user and session IDs before attempting the session insert. The insert persists the user ID, the SHA-256 digest, and the seven-day expiration. This order keeps signing failures from creating sessions. Cookies are emitted only after persistence succeeds. A client that disconnects before receiving the cookies can leave an abandoned session record. Expired or abandoned session cleanup can be added with session lifecycle management.
+The service assigns a session UUID and creates the opaque refresh credential from 32 random bytes. It signs a 15-minute HS256 access token with the user and session IDs before attempting the session insert. The insert persists the user ID, the SHA-256 digest, and the seven-day expiration. This order keeps signing failures from creating sessions. Cookies are emitted only after persistence succeeds. A client that disconnects before receiving the cookies can leave an abandoned session record.
 
 The controller returns the same public user fields as registration and derives verification from the account's timestamp. Host-only HttpOnly cookies use SameSite=Lax and Secure in production. The JWT contains only identity, expiration, session, and issuer/audience claims. Login completion logs contain only the existing route metadata and safe error codes.
 
-Migrations still use the shared base configuration without the runtime JWT secret. Accepted browser origins are deployment configuration. The backend assumes same-site browser and API traffic. Task 08 must protect cookie-authenticated state changes with CSRF controls and enforce session expiry and revocation when accepting credentials.
+## Authentication session lifecycle
+
+`requireAuth` verifies the access cookie with the hex-decoded key, HS256, the expected issuer and audience, two UUIDs, and integer issue/expiry claims. It queries the current user through an unexpired, unrevoked session that matches both IDs. It attaches the user and IDs to the request. A valid JWT for a revoked session fails the next database-backed check. Requests that already passed authentication can still complete. `GET /api/v1/auth/me` returns the current public account fields and supports unverified accounts.
+
+Refresh validates the canonical base64url credential before computing SHA-256. A checked-out connection starts a Read Committed transaction. One SQL snapshot looks up the immutable session ID through the current digest or history and locks the session row by ID. The digest and session state are checked while holding the lock. A changed digest is confirmed against history in a fresh statement inside the same transaction. The service signs replacements, inserts the consumed digest into history, and updates the current digest and timestamp. The update checks database time and excludes revoked sessions. A write failure, including a uniqueness conflict, rolls back the history insert. The transaction releases the pool client on success or failure and discards it if rollback fails. Cookies are sent only after acknowledged commit.
+
+A recognized history digest revokes its session within the same transaction. The controller clears cookies, records a sanitized request-correlated security event, and rejects the replay after commit. A rotation and revocation can contend on the same session row, and either order leaves a revoked session unusable. A successful refresh response can arrive after revocation or logout. Subsequent requests with those cookies fail the session check. Replacement credentials share the same session ID and never extend the original seven-day expiry.
+
+Logout uses the refresh lookup and lock when it can identify a session. History lets logout revoke the intended row even when a concurrent refresh has already consumed its cookie. Otherwise a verified access JWT can identify the row by session and user IDs. The update leaves the first revocation timestamp intact. A failed revocation returns a safe 500 with no cookie clearing so the client can retry.
+
+The browser and API assume a same-origin deployment. The planned Vite proxy forwards API calls during development. Auth POST routes and future cookie-authenticated state changes require the shared CSRF middleware with `X-CSRF-Protection: 1`, exact trusted origins when supplied, and rejection of requests marked cross-site. Keep credentialed CORS disabled for this deployment. Independent in-memory process and direct-IP limits run before database work. Endpoint contracts, cookie options, limits, and commands are in the [README](../README.md#authentication-sessions).
+
+The additive history migration preserves existing sessions and requires only the base database configuration. Its rollback drops history and preserves users and sessions. Apply it explicitly before using the new API. Keep every consumed digest until the associated session expires. A future bounded cleanup job can delete small batches of expired sessions, ordered by expiry, so the foreign key cascades history removal. Add an expiry index when introducing cleanup and measure each batch to limit lock time.
+
+Strict single-use rotation can force a new login after overlapping legitimate refreshes or a lost commit response. Clients should serialize refresh across concurrent requests and tabs. For PostgreSQL lock behavior behind this design, see [Read Committed isolation](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED).
 
 ## Planned authentication
 
-- Task 08 adds atomic refresh-token rotation, logout, current-user retrieval, authentication middleware, and CSRF protection to the existing login and session model.
 - Email verification will use a six-digit OTP, a server-enforced 60-second resend cooldown, a ten-minute expiration, limited attempts, keyed OTP digests, and atomic consumption. Monitoring operations will require verified email.
 - Password recovery will have three steps. Request an OTP, verify it to obtain temporary reset authorization, then submit a new password with that authorization. Password changes will support session revocation. Profile and security settings will expose the account controls.
 - A future migration may add `auth_challenges`.

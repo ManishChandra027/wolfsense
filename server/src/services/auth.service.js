@@ -1,13 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { authPolicy } from '../config/auth.js';
-import { insertAuthSession } from '../repositories/auth-session.repository.js';
+import {
+  insertAuthSession,
+  lockSessionByRefreshHash,
+  revokeAuthSession,
+  rotateRefreshHash,
+  withAuthSessionTransaction,
+} from '../repositories/auth-session.repository.js';
 import { findUserForLogin, insertUser } from '../repositories/user.repository.js';
 import { ApiError } from '../utils/ApiError.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
-import { createRefreshToken, signAccessToken } from '../utils/token.js';
+import { createRefreshToken, hashRefreshToken, signAccessToken, verifyAccessToken } from '../utils/token.js';
 
 // Synthetic hash with the registration work factors. It belongs to no account.
 const dummyHash = '$argon2id$v=19$m=19456,t=2,p=1$Z+cVlPUZW535ayAEfAyknA$A0+in5rTnC9fvr2S2P33YQQFdb/hP97k5Cg2ZBauQis';
+
+function invalidSession() {
+  return new ApiError(401, 'Session is invalid or expired.', 'SESSION_INVALID');
+}
 
 export async function registerUser({ fullName, email, password }) {
   const passwordHash = await hashPassword(password);
@@ -52,4 +62,64 @@ export async function loginUser({ email, password }) {
     accessToken,
     refreshToken: refresh.token,
   };
+}
+
+export async function refreshSession(token) {
+  if (!token) throw new ApiError(401, 'Refresh token is required.', 'REFRESH_REQUIRED');
+  const hash = hashRefreshToken(token);
+  const invalidRefresh = new ApiError(401, 'Refresh token is invalid.', 'INVALID_REFRESH_TOKEN');
+  if (!hash) throw invalidRefresh;
+
+  return withAuthSessionTransaction(async (client) => {
+    const session = await lockSessionByRefreshHash(client, hash);
+    if (!session) throw invalidRefresh;
+
+    const { sessionId, user, expiresAt, revokedAt, isCurrent } = session;
+    if (!isCurrent) {
+      await revokeAuthSession(sessionId, user.id, client);
+      // Return to commit the revocation before the controller rejects the request.
+      return { replay: true };
+    }
+
+    const now = Date.now();
+    const issuedAt = Math.floor(now / 1_000);
+    const expiresIn = Math.min(authPolicy.accessTokenSeconds, Math.floor(expiresAt.getTime() / 1_000) - issuedAt);
+    if (revokedAt || expiresIn <= 0) throw invalidSession();
+
+    const refresh = createRefreshToken();
+    const accessToken = signAccessToken(user.id, sessionId, { issuedAt, expiresIn });
+    const rotated = await rotateRefreshHash(client, sessionId, hash, refresh.hash);
+    if (!rotated) throw invalidSession();
+
+    return {
+      user, accessToken, refreshToken: refresh.token,
+      accessExpiresAt: (issuedAt + expiresIn) * 1_000,
+      refreshExpiresAt: expiresAt.getTime(),
+    };
+  });
+}
+
+export async function logoutSession(refreshToken, accessToken) {
+  const hash = hashRefreshToken(refreshToken);
+  if (hash) {
+    const foundSession = await withAuthSessionTransaction(async (client) => {
+      const session = await lockSessionByRefreshHash(client, hash);
+      if (!session) return false;
+
+      // A refresh may have consumed this digest while logout was waiting.
+      await revokeAuthSession(session.sessionId, session.user.id, client);
+      return true;
+    });
+    if (foundSession) return;
+  }
+
+  if (!accessToken) return;
+  let identity;
+  try {
+    identity = verifyAccessToken(accessToken);
+  } catch (error) {
+    if (error instanceof ApiError && error.statusCode === 401) return;
+    throw error;
+  }
+  await revokeAuthSession(identity.sessionId, identity.userId);
 }

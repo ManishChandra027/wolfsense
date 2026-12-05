@@ -30,6 +30,7 @@ vi.mock('../src/db/index.js', () => ({
 }));
 
 const endpoint = '/api/v1/auth/login';
+const post = (path = endpoint) => request(app).post(path).set('X-CSRF-Protection', '1');
 const credentials = { email: 'login@example.test', password: '  login passphrase 🐺  ' };
 const account = {
   id: 'a5ec5cc0-11d2-4d71-b05f-70cedc77d159',
@@ -77,7 +78,7 @@ function expectError(response, code) {
 }
 
 it('normalizes email, preserves the password, persists only the refresh hash, and issues restricted cookies', async () => {
-  const response = await request(app).post(endpoint)
+  const response = await post()
     .set('Origin', 'https://app.example.test')
     .send({ ...credentials, email: '  LOGIN@EXAMPLE.TEST  ' }).expect(200);
   expect(response.headers['cache-control']).toBe('no-store');
@@ -121,8 +122,8 @@ it('allows verified accounts and creates different sessions and refresh tokens o
       ? { id, expiresAt }
       : { ...account, passwordHash, emailVerifiedAt: new Date() }],
   }));
-  const first = await request(app).post(endpoint).send(credentials).expect(200);
-  const second = await request(app).post(endpoint).send(credentials).expect(200);
+  const first = await post().send(credentials).expect(200);
+  const second = await post().send(credentials).expect(200);
   expect(first.body.data.user).toEqual({ ...publicUser, isEmailVerified: true });
   expect(second.body.data.user).toEqual(first.body.data.user);
   expect(cookie(first, 'refreshToken').token).not.toBe(cookie(second, 'refreshToken').token);
@@ -133,10 +134,10 @@ it('allows verified accounts and creates different sessions and refresh tokens o
 });
 
 it('returns the same public failure for the wrong password and an unknown email', async () => {
-  const wrong = await request(app).post(endpoint)
+  const wrong = await post()
     .send({ ...credentials, password: credentials.password.trim() }).expect(401);
   query.mockResolvedValueOnce({ rows: [] });
-  const unknown = await request(app).post(endpoint).send(credentials).expect(401);
+  const unknown = await post().send(credentials).expect(401);
   const { requestId: _wrongId, ...wrongBody } = wrong.body;
   const { requestId: _unknownId, ...unknownBody } = unknown.body;
   expect(wrongBody).toEqual(unknownBody);
@@ -152,7 +153,7 @@ it.each([
   [{ ...credentials, password: '🐺'.repeat(129) }, 'password'],
   [{ ...credentials, tokenLeakMarker: 'private-marker' }, 'body'],
 ])('validates the login body before calling the repository for field %s', async (body, field) => {
-  const response = await request(app).post(endpoint).send(body).expect(400);
+  const response = await post().send(body).expect(400);
   expectError(response, 'VALIDATION_ERROR');
   expect(response.body.details).toEqual([{ field, message: expect.any(String) }]);
   expect(response.text + logs.join('')).not.toMatch(/tokenLeakMarker|private-marker|invalid-email|login passphrase/);
@@ -160,7 +161,7 @@ it.each([
 });
 
 it.each(['https://app.example.test.attacker.test', 'null'])('rejects untrusted browser Origin %s', async (origin) => {
-  const response = await request(app).post(endpoint).set('Origin', origin).send(credentials).expect(403);
+  const response = await post().set('Origin', origin).send(credentials).expect(403);
   expectError(response, 'UNTRUSTED_ORIGIN');
   expect(query).not.toHaveBeenCalled();
 });
@@ -173,7 +174,7 @@ it.each(['lookup', 'persistence', 'signing'])('returns a safe 500 after a %s fai
   }
   const signer = stage === 'signing' ? vi.spyOn(jwt, 'sign').mockImplementationOnce(() => { throw failure; }) : null;
   try {
-    const response = await request(app).post(endpoint).send(credentials).expect(500);
+    const response = await post().send(credentials).expect(500);
     expectError(response, 'INTERNAL_SERVER_ERROR');
     expect(response.text + logs.join('')).not.toContain(failure.message);
     expect(query).toHaveBeenCalledTimes(stage === 'persistence' ? 2 : 1);
@@ -185,18 +186,18 @@ it.each(['lookup', 'persistence', 'signing'])('returns a safe 500 after a %s fai
 it('throttles normalized email and the socket IP independently of registration and forwarded headers', async () => {
   query.mockResolvedValue({ rows: [] });
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    await request(app).post(endpoint).send(credentials).expect(401);
+    await post().send(credentials).expect(401);
   }
-  const blockedEmail = await request(app).post(endpoint)
+  const blockedEmail = await post()
     .send({ ...credentials, email: '  LOGIN@EXAMPLE.TEST  ' }).expect(429);
   expectError(blockedEmail, 'RATE_LIMITED');
   expect(Number(blockedEmail.headers['retry-after'])).toBeGreaterThan(0);
   expect(query).toHaveBeenCalledTimes(8);
 
   for (let attempt = 0; attempt < 21; attempt += 1) {
-    await request(app).post(endpoint).send({ email: 'bad-email' }).expect(400);
+    await post().send({ email: 'bad-email' }).expect(400);
   }
-  const blockedIp = await request(app).post(endpoint)
+  const blockedIp = await post()
     .set('X-Forwarded-For', '192.0.2.10')
     .send({ ...credentials, email: 'another@example.test' }).expect(429);
   expectError(blockedIp, 'RATE_LIMITED');
@@ -204,6 +205,6 @@ it('throttles normalized email and the socket IP independently of registration a
   expect(query).toHaveBeenCalledTimes(8);
 
   query.mockResolvedValueOnce({ rows: [publicUser] });
-  await request(app).post('/api/v1/auth/register')
+  await post('/api/v1/auth/register')
     .send({ ...credentials, fullName: account.fullName }).expect(201);
 });
