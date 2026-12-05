@@ -150,9 +150,10 @@ it('requires CSRF, authentication, an active session and verified email before r
 });
 
 it('accepts only the creation route and uses the shared JSON body size limit', async () => {
-  await request(app).get(path).expect(404);
+  await request(app).delete(path).expect(404);
   const response = await post().send({ ...input, name: 'sensitive-name'.repeat(10_000) }).expect(413);
   expectPublicError(response, 'PAYLOAD_TOO_LARGE', null);
+  expect(response.headers['cache-control']).toBe('no-store');
   expect(response.text + logs.join('')).not.toContain('sensitive-name');
   expect(query).not.toHaveBeenCalled();
 });

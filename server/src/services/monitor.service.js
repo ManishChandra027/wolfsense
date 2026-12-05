@@ -1,7 +1,10 @@
 import { monitorPolicy } from '../config/monitor.js';
 import { withTransaction } from '../db/transaction.js';
-import { countOwnerMonitors, insertMonitor, lockMonitorOwner } from '../repositories/monitor.repository.js';
+import {
+  countOwnerMonitors, findOwnerMonitor, insertMonitor, listOwnerMonitors, lockMonitorOwner,
+} from '../repositories/monitor.repository.js';
 import { ApiError } from '../utils/ApiError.js';
+import { decodeMonitorCursor, encodeMonitorCursor } from '../utils/monitorCursor.js';
 import { validateMonitorTarget } from '../utils/monitorUrl.js';
 
 export async function createMonitor(userId, { name, targetUrl, intervalSeconds }) {
@@ -18,4 +21,22 @@ export async function createMonitor(userId, { name, targetUrl, intervalSeconds }
     }
     return insertMonitor(client, userId, { name, targetUrl: canonicalUrl, intervalSeconds });
   });
+}
+
+export async function listMonitors(userId, { limit, cursor, isActive }) {
+  const before = cursor === undefined ? undefined : decodeMonitorCursor(cursor, isActive);
+  const rows = await listOwnerMonitors(userId, { rowLimit: limit + 1, isActive, before });
+  const hasMore = rows.length > limit;
+  const page = rows.slice(0, limit);
+  const nextCursor = hasMore ? encodeMonitorCursor(page.at(-1), isActive) : null;
+  return {
+    monitors: page.map(({ cursorCreatedAt, ...monitor }) => monitor),
+    pagination: { limit, hasMore, nextCursor },
+  };
+}
+
+export async function getMonitor(userId, monitorId) {
+  const monitor = await findOwnerMonitor(userId, monitorId);
+  if (!monitor) throw new ApiError(404, 'Monitor not found.', 'MONITOR_NOT_FOUND');
+  return monitor;
 }

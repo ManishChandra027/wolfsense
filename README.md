@@ -611,6 +611,39 @@ Task 16 passed 271 automated backend tests on Node.js 24, including 91 new tests
 
 For the live create suite, apply the seven migrations to a fresh disposable database named `wolfsense_monitor_api_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-create.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_API_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`. It creates test accounts and a test trigger on the disposable database. The suite supplies fake DNS results.
 
+## List and view monitors
+
+`GET /api/v1/monitors` lists the authenticated owner's monitors. `GET /api/v1/monitors/:monitorId` retrieves one monitor by UUID and owner. Both require an active session and verified email. The monitor namespace sends `Cache-Control: no-store`, including on errors from JSON parsing. GET requests use the session cookie without a CSRF header. Creation continues to require its existing CSRF checks.
+
+| List query parameter | Values |
+| --- | --- |
+| `limit` | Integer from 1 to 20, defaults to 10 |
+| `isActive` | Exact `true` for enabled or `false` for paused. Omit to include both |
+| `cursor` | Opaque value from the prior response's `pagination.nextCursor` |
+
+For example, call `GET /api/v1/monitors?limit=5&isActive=true`, then include the returned cursor with the same `isActive` filter on the next request. The response uses HTTP 200 with the following structure. Monitor objects have the same public fields as the create response.
+
+```json
+{
+  "success": true,
+  "message": "Monitors retrieved successfully.",
+  "data": {
+    "monitors": [],
+    "pagination": { "limit": 5, "hasMore": false, "nextCursor": null }
+  }
+}
+```
+
+Detail success returns HTTP 200 with `data.monitor` and the message `Monitor retrieved successfully.` A UUID belonging to another account receives the same `404 MONITOR_NOT_FOUND` response as an unknown UUID. Unsupported or repeated list fields and malformed UUIDs return `400 VALIDATION_ERROR`. Invalid cursors and cursors from a different filter return `400 INVALID_MONITOR_CURSOR`. Authentication, verification, rate-limit, and database errors use the shared error format and request ID.
+
+Pages sort newest first by `created_at DESC, id DESC` and use the existing owner-first index. Each request fetches one extra row to determine whether another page exists. The cursor is unsigned, versioned base64url JSON carrying the exact UTC creation timestamp with six fractional digits, the monitor UUID, and the active filter context. Public timestamps retain their existing millisecond format. The cursor represents a boundary in the current data. Inserts, deletes, and filter changes in stored records can affect later pages. The owner filter always comes from the session. [Pagination and authorization details](docs/architecture.md#monitor-reads)
+
+List and detail share provisional limits of 600 requests per minute per process, 300 per 15 minutes per socket peer, and 180 per 15 minutes per authenticated account. The read counters are separate from creation and reset on process restart. The rate limiter returns `429 RATE_LIMITED` with `Retry-After`. Monitor reads retrieve saved configurations directly from PostgreSQL.
+
+Task 17 passed all 325 automated backend tests on Node.js 24, including 54 new read tests. Disposable PostgreSQL 18.7 verified account isolation, enabled and paused filters, empty pages, tied timestamps, different microseconds in the same millisecond, and insertion between page requests. The monitor migration, monitor creation, and three live authentication suites also passed.
+
+To reproduce the live read checks, apply all seven migrations to a fresh disposable database named `wolfsense_monitor_read_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-read.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_READ_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`.
+
 ## Documentation
 
 - [Roadmap](docs/roadmap.md)

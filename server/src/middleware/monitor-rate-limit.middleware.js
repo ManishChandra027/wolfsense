@@ -6,3 +6,10 @@ export const monitorCreationLimits = createAuthRateLimits({
   accountLimit: 20,
   action: 'monitor creation',
 });
+
+export const monitorReadLimits = createAuthRateLimits({
+  processLimit: 600,
+  ipLimit: 300,
+  accountLimit: 180,
+  action: 'monitor read',
+});

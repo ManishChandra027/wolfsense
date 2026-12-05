@@ -12,7 +12,7 @@ const apiPrefix = '/api/v1';
 
 app.disable('x-powered-by');
 app.use(requestLogger);
-app.use(`${apiPrefix}/auth`, (_request, response, next) => {
+app.use([`${apiPrefix}/auth`, `${apiPrefix}/monitors`], (_request, response, next) => {
   response.set('Cache-Control', 'no-store');
   next();
 });

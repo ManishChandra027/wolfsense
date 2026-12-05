@@ -6,4 +6,5 @@ export const monitorPolicy = {
   accountQuota: 20,
   ports: { 'http:': '80', 'https:': '443' },
   dns: { deadlineMs: 3_000, maxConcurrent: 16 },
+  pagination: { defaultLimit: 10, maxLimit: 20 },
 };
