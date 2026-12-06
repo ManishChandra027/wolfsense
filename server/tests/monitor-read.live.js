@@ -82,7 +82,7 @@ try {
       (SELECT count(*)::int FROM public.users) AS users,
       (SELECT count(*)::int FROM public.monitors) AS monitors
   `);
-  assert.deepEqual(identity, { name: 'wolfsense_monitor_read_test', port: Number(target.port), migrations: 7, users: 0, monitors: 0 });
+  assert.deepEqual(identity, { name: 'wolfsense_monitor_read_test', port: Number(target.port), migrations: 8, users: 0, monitors: 0 });
 
   stage = 'authenticated fixtures';
   const owner = await account('read-owner');

@@ -558,7 +558,7 @@ Task 15 passed all 180 automated backend tests on Node.js 24. Disposable Postgre
 
 ## Create a monitor
 
-`POST /api/v1/monitors` requires a verified account, an active session cookie, and `X-CSRF-Protection: 1`. Browser requests use a trusted origin. Apply the seven migrations explicitly from `server/` with `npm run migrate:up` before using the endpoint.
+`POST /api/v1/monitors` requires a verified account, an active session cookie, and `X-CSRF-Protection: 1`. Browser requests use a trusted origin. Apply the migrations explicitly from `server/` with `npm run migrate:up` before using the endpoint.
 
 ```json
 {
@@ -609,7 +609,7 @@ Errors include a request ID. Monitor names, raw URLs, query values, and resolver
 
 Task 16 passed 271 automated backend tests on Node.js 24, including 91 new tests using mocked DNS and SQL. The live suite on disposable PostgreSQL 18.7 with fake DNS verified canonical storage, verified-account ownership, duplicate targets, paused records, independent quotas, and a last-slot race with one 201 and one 409. An injected commit failure rolled back the insert. The monitor migration and all three authentication live suites also passed on disposable databases.
 
-For the live create suite, apply the seven migrations to a fresh disposable database named `wolfsense_monitor_api_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-create.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_API_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`. It creates test accounts and a test trigger on the disposable database. The suite supplies fake DNS results.
+For the live create suite, apply all eight migrations to a fresh disposable database named `wolfsense_monitor_api_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-create.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_API_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`. It creates test accounts and a test trigger on the disposable database. The suite supplies fake DNS results.
 
 ## List and view monitors
 
@@ -642,7 +642,7 @@ List and detail share provisional limits of 600 requests per minute per process,
 
 Task 17 passed all 325 automated backend tests on Node.js 24, including 54 new read tests. Disposable PostgreSQL 18.7 verified account isolation, enabled and paused filters, empty pages, tied timestamps, different microseconds in the same millisecond, and insertion between page requests. The monitor migration, monitor creation, and three live authentication suites also passed.
 
-To reproduce the live read checks, apply all seven migrations to a fresh disposable database named `wolfsense_monitor_read_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-read.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_READ_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`.
+To reproduce the live read checks, apply all eight migrations to a fresh disposable database named `wolfsense_monitor_read_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-read.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_READ_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`.
 
 ## Edit, pause, resume, or delete a monitor
 
@@ -650,19 +650,19 @@ Use `PATCH /api/v1/monitors/:monitorId` with any nonempty combination of `name`,
 
 Send `{"isActive":false}` to pause or `{"isActive":true}` to resume. Repeating a state request preserves the requested state and may advance `updatedAt`. Omitted fields retain their saved values. State changes affect configuration and future scheduling eligibility.
 
-Send `DELETE /api/v1/monitors/:monitorId` without a body or with an empty JSON object for permanent deletion. HTTP 200 returns `{"success":true,"message":"Monitor deleted successfully."}`. Successful deletion frees one account quota slot. Paused monitors continue counting toward the quota.
+Send `DELETE /api/v1/monitors/:monitorId` without a body or with an empty JSON object for permanent deletion. HTTP 200 returns `{"success":true,"message":"Monitor deleted successfully."}`. Successful deletion frees one account quota slot and permanently deletes the monitor's check history. Paused monitors continue counting toward the quota.
 
 Both routes require an active session, verified email, and `X-CSRF-Protection: 1` under the trusted-origin policy. Responses use `Cache-Control: no-store` and request IDs. Missing and other-account monitors share `404 MONITOR_NOT_FOUND`. Invalid bodies, IDs, and targets return 400. A temporary DNS failure returns `503 MONITOR_DNS_UNAVAILABLE`, and unexpected database failures return a safe 500. A replacement URL undergoes the existing canonicalization and DNS admission checks after ownership is confirmed. Other edits use the saved URL as-is.
 
 PATCH and DELETE share provisional process-local limits of 180 requests per minute per process, 60 per 15 minutes per socket peer, and 40 per 15 minutes per account. A rate-limited response includes `429 RATE_LIMITED` and `Retry-After`. Concurrent changes to separate fields survive. The last successful write wins for edits to the same field. [Monitor mutation architecture](docs/architecture.md#monitor-mutations)
 
-To reproduce live mutation verification, apply the seven migrations to a fresh disposable database named `wolfsense_monitor_mutation_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-mutation.live.js` with its `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_MUTATION_TEST_PORT`, and a test-only `ACCESS_TOKEN_SECRET`. The suite supplies fake DNS results.
+To reproduce live mutation verification, apply all eight migrations to a fresh disposable database named `wolfsense_monitor_mutation_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-mutation.live.js` with its `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_MUTATION_TEST_PORT`, and a test-only `ACCESS_TOKEN_SECRET`. The suite supplies fake DNS results.
 
 Task 18 passed all 355 automated backend tests on Node.js 24, including 30 mutation tests. On disposable PostgreSQL 18.7, concurrent edits to separate fields both persisted, deletion during DNS prevented the pending PATCH from updating the row, and one replacement creation succeeded after quota release. Monitor migration, creation, listing, and all three authentication live suites passed.
 
 ## Monitor management UI
 
-Verified users can list and create configurations at `/dashboard/monitors` and view a saved record at `/dashboard/monitors/:monitorId`. Both pages support editing, pause, resume, and permanent deletion using the existing API. The forms share the monitor field rules. The edit form sends changed fields, so an unchanged target skips URL admission. Active and Paused describe saved configuration. Availability history depends on future check-result storage.
+Verified users can list and create configurations at `/dashboard/monitors` and view a saved record at `/dashboard/monitors/:monitorId`. Both pages support editing, pause, resume, and permanent deletion using the existing API. The forms share the monitor field rules. The edit form sends changed fields, so an unchanged target skips URL admission. Active and Paused describe saved configuration. Availability history will use a future read API.
 
 The list uses the API's opaque cursor, keeps previous cursors in memory, and clears that history when the filter changes. Confirmed writes reload saved data. If a write response is lost or uncertain, the UI blocks further writes in that view until the user refreshes saved state. Mutation requests are never replayed automatically.
 
@@ -690,7 +690,19 @@ The result contains `outcome`, `statusCode`, `responseTimeMs`, `durationMs`, `fa
 
 Run `npm test -- tests/health-check.test.js tests/health-check-transport.test.js` from `server/` to verify the engine with controlled DNS and loopback HTTP, TCP, and TLS fixtures. The HTTPS fixtures trust a test CA only inside the test process.
 
-Task 20 verification covered 389 backend tests on Node.js 24, including 34 new engine and transport cases, and seven live monitor and authentication suites on disposable PostgreSQL. The 100 frontend regression tests passed on a retry-enabled rerun after a signup page timing failure. The development migration ledger still shows two applied and five pending migrations.
+Task 20 verification covered 389 backend tests on Node.js 24, including 34 new engine and transport cases, and seven live monitor and authentication suites on disposable PostgreSQL. The 100 frontend regression tests passed on a retry-enabled rerun after a signup page timing failure. At that point, the development migration ledger showed two applied and five pending migrations.
+
+## Monitor check-result storage
+
+The eighth migration adds an internal target revision to monitors and creates `public.monitor_checks`. Apply it explicitly with `npm run migrate:up` from `server/`. Rolling back that migration permanently removes check history and the revision column while preserving monitor configurations and authentication data. Deleting a monitor or its owner cascades to its history.
+
+A future caller can read an owner-scoped snapshot, generate one attempt UUID, execute a check outside any transaction, and pass the structured result to `recordMonitorCheck(snapshot, result, source, attemptId)`. During persistence, the service locks the current monitor, confirms the owner, target revision, URL, and active state, and stores the observation in that transaction. Canonical URL changes increment the revision. Name, interval, and pause or resume edits preserve it. History retains each observation's revision and exact PostgreSQL check-start timestamp.
+
+Completed `UP`, `DOWN`, and eligible `UNKNOWN` observations can be stored. Busy and cancelled work is skipped. A duplicate attempt UUID is discarded without overwriting an observation. A database failure or ambiguous commit requires reconciliation of the original attempt before taking any further action. The engine and storage are internal building blocks for Task 22.
+
+Run `node tests/monitor-check.live.js` from `server/` against a fresh, empty disposable PostgreSQL database named `wolfsense_monitor_check_test` on `127.0.0.1`. Set `NODE_ENV=test`, its `DATABASE_URL`, and `WOLFSENSE_MONITOR_CHECK_TEST_PORT` to its port. The suite checks database identity and emptiness before applying migrations and creates and deletes test data. [Schema, concurrency, indexes, and retention plan](docs/architecture.md#monitor-check-result-storage)
+
+Task 21 passed 440 backend tests and 100 frontend tests on Node.js 24. A dedicated run also passed all 34 existing engine and controlled transport cases. Eight live suites on disposable PostgreSQL 18.7 verified migrations, revisions under contention, duplicates, cascades, and rollback and reapplication. The read-only development ledger shows two applied and six pending migrations.
 
 ## Documentation
 

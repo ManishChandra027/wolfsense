@@ -81,7 +81,7 @@ try {
       (SELECT count(*)::int FROM public.users) AS users,
       (SELECT count(*)::int FROM public.monitors) AS monitors
   `);
-  assert.deepEqual(identity, { name: 'wolfsense_monitor_api_test', port: Number(target.port), migrations: 7, users: 0, monitors: 0 });
+  assert.deepEqual(identity, { name: 'wolfsense_monitor_api_test', port: Number(target.port), migrations: 8, users: 0, monitors: 0 });
 
   stage = 'setup and health';
   await request(app).get(api + '/health').expect(200);

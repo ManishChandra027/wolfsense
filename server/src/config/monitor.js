@@ -16,3 +16,17 @@ export const monitorPolicy = {
   },
   pagination: { defaultLimit: 10, maxLimit: 20 },
 };
+
+export const monitorCheckFailures = {
+  target: ['DNS_NOT_FOUND', 'CONNECTION_FAILED', 'CONNECTION_TIMEOUT', 'TLS_ERROR',
+    'TIMEOUT', 'RESPONSE_HEADERS_TOO_LARGE', 'INVALID_HTTP_RESPONSE'],
+  unknown: ['INVALID_TARGET', 'TARGET_NOT_ALLOWED', 'DNS_UNAVAILABLE', 'INTERNAL_CHECK_ERROR'],
+  skipped: ['ENGINE_BUSY', 'CHECK_CANCELLED'],
+};
+
+const redirectStatuses = new Set([300, 301, 302, 303, 305, 307, 308]);
+
+export function monitorHttpFailureCode(statusCode) {
+  if (statusCode < 300) return null;
+  return redirectStatuses.has(statusCode) ? 'REDIRECT_NOT_FOLLOWED' : 'HTTP_STATUS_ERROR';
+}

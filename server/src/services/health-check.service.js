@@ -1,13 +1,8 @@
-import { monitorPolicy } from '../config/monitor.js';
+import { monitorCheckFailures, monitorHttpFailureCode, monitorPolicy } from '../config/monitor.js';
 import { ApiError } from '../utils/ApiError.js';
 import { requestMonitorHeaders } from '../utils/monitorHttp.js';
 import { parseMonitorUrl, resolveMonitorAddresses } from '../utils/monitorUrl.js';
 
-const redirectStatuses = new Set([300, 301, 302, 303, 305, 307, 308]);
-const targetFailures = new Set([
-  'DNS_NOT_FOUND', 'CONNECTION_FAILED', 'CONNECTION_TIMEOUT', 'TLS_ERROR',
-  'TIMEOUT', 'RESPONSE_HEADERS_TOO_LARGE', 'INVALID_HTTP_RESPONSE',
-]);
 let activeChecks = 0;
 
 function destinationFailure(error, parsed) {
@@ -25,7 +20,7 @@ export async function checkMonitorTarget(target, { signal } = {}) {
 
   function result(failureCode, statusCode = null, observedAt = performance.now()) {
     const durationMs = Math.max(0, Math.round(observedAt - startedAt));
-    const down = statusCode !== null || targetFailures.has(failureCode);
+    const down = statusCode !== null || monitorCheckFailures.target.includes(failureCode);
     return {
       outcome: failureCode === null ? 'UP' : down ? 'DOWN' : 'UNKNOWN',
       statusCode,
@@ -62,9 +57,7 @@ export async function checkMonitorTarget(target, { signal } = {}) {
       await requestMonitorHeaders(url, candidate, checkSignal);
     if (observedAt - startedAt >= totalTimeoutMs) return result('TIMEOUT', null, observedAt);
     if (statusCode !== undefined) {
-      if (statusCode < 300) return result(null, statusCode, observedAt);
-      const code = redirectStatuses.has(statusCode) ? 'REDIRECT_NOT_FOLLOWED' : 'HTTP_STATUS_ERROR';
-      return result(code, statusCode, observedAt);
+      return result(monitorHttpFailureCode(statusCode), statusCode, observedAt);
     }
     const code = failureCode === 'CHECK_CANCELLED' ? interruption(observedAt) : failureCode;
     return result(code ?? 'INTERNAL_CHECK_ERROR', null, observedAt);

@@ -61,6 +61,7 @@ The registration rate limiter uses the library's expiring in-memory stores and r
 | `email_verification_challenges` | Track email OTPs and persistent account limits. | UUID, indexed user FK with cascade delete, target email, HMAC digest, attempt count, last failed timestamp, and creation, expiry, consumption, and invalidation timestamps. A partial unique index allows at most one outstanding challenge per user. Implemented. |
 | `password_reset_challenges` | Track recovery OTPs, temporary reset credentials, and persistent recovery limits. | UUID, indexed user FK with cascade delete, target email, OTP HMAC, attempts and last failure, creation and expiry, OTP verification timestamp, unique reset digest and expiry, consumption and invalidation. A partial unique index allows one outstanding challenge per user. Implemented. |
 | `monitors` | Store a user's monitoring configuration. | Generated UUID, required owner UUID with cascade delete, name, target URL, interval, enabled or paused state, and creation and update timestamps. Implemented by the seventh migration. |
+| `monitor_checks` | Store completed observations by monitor and target revision. | Attempt UUID, monitor FK with cascade delete, revision, source, outcome, status, timings, stable failure code, and exact check start. Implemented by the eighth migration. |
 | `monitor_checks` | Store each monitor's check results for history and analytics. | ID, `monitor_id`, check timestamp, outcome, nullable HTTP status and response duration, and an optional safe failure category. Planned. |
 
 ## Monitor configuration
@@ -97,7 +98,7 @@ PATCH and DELETE use parameterized SQL scoped to the monitor UUID and the authen
 
 A URL change checks ownership before admission and repeats the scope in the final UPDATE. DNS runs outside a transaction and without a row lock. A failed check leaves the saved configuration intact. If deletion wins during admission, the final UPDATE affects zero rows and returns 404. Pause and resume set an explicit desired state. DELETE removes the row permanently and frees quota capacity once committed.
 
-Future scheduling must exclude paused monitors and account for resume eligibility. In-flight checks must avoid recreating deleted monitors or attaching old-target results after a target change. Check-result storage must define what happens to history on monitor deletion. [Monitor mutation API](../README.md#edit-pause-resume-or-delete-a-monitor)
+Future scheduling must exclude paused monitors and account for resume eligibility. Check-result persistence rejects late results for missing or changed targets. Permanent monitor deletion cascades to its check history. [Monitor mutation API](../README.md#edit-pause-resume-or-delete-a-monitor)
 
 The migration runs through the existing locked, transactional CLI as a separate deployment step. Rolling back the seventh migration removes the monitor table, its indexes, and saved monitor data. [Monitor schema and test instructions](../README.md#monitor-database-foundation)
 
@@ -120,6 +121,31 @@ The engine returns only `outcome`, `statusCode`, `responseTimeMs`, `durationMs`,
 Connection failures and timeouts can also result from intervening networks. These signals cannot reliably identify which system failed. Fixed per-process limits apply to future manual and scheduled callers alike. The engine has no invocation from Express, monitor CRUD, or a scheduler, and returns results directly to its caller.
 
 Production must also isolate outbound traffic, block internal services and cloud metadata, deny WolfSense-owned destinations, enforce egress traffic limits, configure trusted DNS resolvers, and review special-purpose address ranges as they change. Global allocation alone does not establish that a destination is authorized or reachable from the checker. [OWASP SSRF prevention guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
+
+## Monitor check-result storage
+
+The additive migration gives existing and future `monitors` a positive, non-null integer `target_revision` beginning at 1. Partial PATCH increments the revision in SQL only when the stored canonical URL differs from the new one. PostgreSQL serializes updates of the same row, so two distinct URL changes produce two increments. Moving from A to B and back to A produces a new revision. The public monitor response continues to select its existing columns.
+
+| `public.monitor_checks` column | Schema |
+| --- | --- |
+| `id` | UUID primary key with a generated default. Persistence supplies one stable attempt UUID. |
+| `monitor_id`, `target_revision` | Required cascading monitor FK and positive integer revision. Historical observations retain the revision on which they ran. |
+| `source`, `outcome` | Required `varchar(16)` and `varchar(8)`. Source is `MANUAL` or `SCHEDULED`. Outcome is `UP`, `DOWN`, or `UNKNOWN`. |
+| `status_code`, `response_time_ms`, `duration_ms` | Nullable smallint and nullable integer for status and response time, with required nonnegative integer duration. Status and response time appear together, status is 200–599, and response time is between zero and duration. |
+| `failure_code` | Nullable `varchar(64)`. Named SQL checks enforce the stable outcome-specific reasons. |
+| `checked_at` | Required finite `timestamptz` from the check start. The repository returns UTC ISO text with microsecond precision. |
+
+Named constraints require an HTTP 2xx status with no failure code for `UP`. HTTP `DOWN` requires the matching status or redirect code. Response-free `DOWN` accepts target failures such as `TLS_ERROR` and `TIMEOUT`. Response-free `UNKNOWN` accepts `INVALID_TARGET`, `TARGET_NOT_ALLOWED`, `DNS_UNAVAILABLE`, and `INTERNAL_CHECK_ERROR`. Runtime validation and SQL both enforce paired status and response time. The service skips `ENGINE_BUSY` and `CHECK_CANCELLED` before opening a transaction, and the database excludes them from observations.
+
+The internal snapshot contains ID, owner ID, canonical URL, target revision, and active state. Its unlocked lookup scopes by owner and monitor. Once the result exists, `recordMonitorCheck(snapshot, result, source, attemptId)` validates input and starts a short READ COMMITTED transaction. It locks the owner-scoped monitor with `FOR NO KEY UPDATE`, compares URL and revision, checks active state, and uses the same client to insert. It returns `stored` only after commit. A pause followed by resume before final persistence allows the observation when the URL and revision still match. Name and interval changes preserve eligibility.
+
+If an edit wins the row lock, a pending observation for the old revision is discarded. If storage wins, the row remains part of the old revision's history after the edit. A deletion that wins makes the snapshot ineligible. A later deletion cascades through an earlier insert. Deleting an account cascades through its monitors to their observations. Future delete confirmation should describe the permanent loss of history. Rollback of the eighth migration also permanently deletes check history and removes revisions while leaving monitor configurations and authentication data intact.
+
+The primary key rejects repeat attempt UUIDs without replacing existing results. A missing or wrong-owner monitor returns `MONITOR_NOT_FOUND`. Other discard reasons are `TARGET_CHANGED`, `MONITOR_PAUSED`, `INVALID_RESULT`, and `DUPLICATE_ATTEMPT`. A failed or ambiguous commit returns the safe `MONITOR_CHECK_PERSISTENCE_FAILED` error. Callers should reconcile using the same attempt identity if needed. Automatically executing another network check would create a distinct observation.
+
+The history index `(monitor_id, checked_at DESC, id DESC)` supports all-revision paging and latest-check queries with UUID tie-breaking. It also supports cascades by its monitor prefix. The current-target index `(monitor_id, target_revision, checked_at DESC, id DESC)` adds the revision prefix for current-target time-window queries without scanning older revisions. The separate history index preserves chronological ordering across revision boundaries. Future pagination must preserve microseconds. Future uptime is the sample-based `UP / (UP + DOWN) × 100` for the current revision, with `UNKNOWN` counted separately and availability reported as unavailable when the denominator is zero.
+
+The proposed raw retention window is 30 days. At 60, 300, 900, 1,800, and 3,600 seconds, a continuously checked monitor can produce roughly 43,200, 8,640, 2,880, 1,440, and 720 scheduled rows per 30 days, respectively, plus manual observations. Twenty one-minute monitors can produce roughly 864,000 scheduled rows per account in that window. Retention enforcement and network egress isolation are prerequisites for continuous production monitoring.
 
 ## Login and session creation
 

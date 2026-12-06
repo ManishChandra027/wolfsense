@@ -68,6 +68,17 @@ export async function findOwnerMonitor(userId, monitorId) {
   return monitor;
 }
 
+// Passing a transaction client locks the current row until persistence commits.
+export async function findOwnerMonitorCheckSnapshot(userId, monitorId, client) {
+  const { rows: [snapshot] } = await (client ?? getPool()).query(
+    `SELECT id, user_id AS "userId", target_url AS "targetUrl",
+       target_revision AS "targetRevision", is_active AS "isActive"
+     FROM public.monitors WHERE id = $1 AND user_id = $2${client ? ' FOR NO KEY UPDATE' : ''}`,
+    [monitorId, userId],
+  );
+  return snapshot;
+}
+
 export async function ownerMonitorExists(userId, monitorId) {
   const { rowCount } = await getPool().query(
     'SELECT 1 FROM public.monitors WHERE id = $1 AND user_id = $2',
@@ -83,6 +94,9 @@ export async function updateOwnerMonitor(userId, monitorId, input) {
     if (!Object.hasOwn(input, field)) continue;
     const position = values.push(input[field]);
     assignments.push(`${column} = $${position}`);
+    if (field === 'targetUrl') {
+      assignments.push(`target_revision = target_revision + CASE WHEN target_url IS DISTINCT FROM $${position} THEN 1 ELSE 0 END`);
+    }
   }
   assignments.push('updated_at = clock_timestamp()');
   const { rows: [monitor] } = await getPool().query(
