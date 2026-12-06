@@ -14,7 +14,7 @@ WolfSense will use a client-server architecture. A React client will call a REST
 | Scheduler | Determine when active monitors are due and invoke the check workflow. Manual checks use the same workflow. |
 | Error handling and logging | Translate failures into safe API responses centrally and record structured operational events with Pino, excluding credentials and other sensitive data. |
 
-Backend validation applies at the request boundary, and operations on monitors and their check history enforce owner scoping. The monitoring engine must enforce SSRF protections before any outbound checks are enabled, including destination validation after DNS resolution and on redirects. Stored timestamps use UTC.
+Backend validation applies at the request boundary, and operations on monitors and their check history enforce owner scoping. The monitoring engine revalidates destinations at connection time. Stored timestamps use UTC.
 
 ## Implemented database lifecycle
 
@@ -99,15 +99,27 @@ A URL change checks ownership before admission and repeats the scope in the fina
 
 Future scheduling must exclude paused monitors and account for resume eligibility. In-flight checks must avoid recreating deleted monitors or attaching old-target results after a target change. Check-result storage must define what happens to history on monitor deletion. [Monitor mutation API](../README.md#edit-pause-resume-or-delete-a-monitor)
 
-### Outbound request requirements
-
-The creation-time DNS result describes the target at admission. Before enabling outbound monitoring, the check engine must enforce the following independently:
-
-- Revalidate the stored URL and port, resolve both IP families again, and validate every candidate address. Pin the connection to a validated address and prevent fallback to unchecked resolution or addresses.
-- Preserve the target hostname in HTTP Host and TLS server-name handling, and verify TLS certificates. Initially disable redirects or enforce the same checks for each followed destination.
-- Enforce connection, request, response, and total deadlines, cap response size and concurrency, and keep WolfSense cookies, headers, and credentials out of requests. Add deployment network egress controls where practical. [OWASP SSRF prevention guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
-
 The migration runs through the existing locked, transactional CLI as a separate deployment step. Rolling back the seventh migration removes the monitor table, its indexes, and saved monitor data. [Monitor schema and test instructions](../README.md#monitor-database-foundation)
+
+## Secure HTTP health-check engine
+
+`checkMonitorTarget` reserves one of ten process-local slots, applies a total deadline, and runs the shared URL parser. Literal IPs are classified directly. For names, the existing resolver queries the absolute DNS name for A and AAAA records and validates every answer against the public-address policy. Mixed, unusable, and empty answer sets never reach the transport. The engine chooses the first approved A record in resolver order, or the first approved AAAA record when there are no A records. Each execution performs fresh resolution and attempts a single address.
+
+The transport rechecks the numeric address and family before opening a socket. Native `node:http` and `node:https` give direct control of address selection, headers, and socket disposal. The client has a fresh one-use agent, rejects any connection-time lookup, disables family fallback, and compares the connected address, family, and port to the approved peer. It bypasses the global agents and ambient proxies. GET sends the original HTTP authority as Host, including IPv6 brackets, the target path and query, a fixed User-Agent, and `Connection: close`. It forwards no WolfSense credentials. HTTPS verifies the certificate chain and the original DNS name or literal IP. SNI is sent for DNS names only. [Node.js HTTP client](https://nodejs.org/docs/latest-v24.x/api/http.html#httprequestoptions-callback) · [Node.js TLS identity verification](https://nodejs.org/api/tls.html#tlscheckserveridentityhostname-cert)
+
+The DNS deadline is 3 seconds, with 16 pending domain resolutions shared with create and update admission. DNS cancellation retains its slot until the native queries settle. The 5-second connection deadline covers TCP and TLS. The 10-second total deadline includes DNS and final response headers, even when a peer keeps sending bytes. The transport destroys the response and socket after final headers and holds engine capacity until native close. A caller can cancel via `AbortSignal`. There is no waiting queue, retry, redirect following, pooling, or body collection. Configure the final endpoint. Future redirect support would need a fresh safety check on each destination. The parser caps response headers at 16,384 bytes, skips informational responses, and refuses protocol upgrades.
+
+The engine returns only `outcome`, `statusCode`, `responseTimeMs`, `durationMs`, `failureCode`, and `checkedAt`. The attempt starts at a UTC ISO timestamp. Elapsed values are nonnegative integer milliseconds from a monotonic clock. Response time includes DNS and ends at accepted final headers. Duration ends when the outcome is determined. Status and response time are null when no final headers qualify. Results and engine logging exclude target and network diagnostics.
+
+| Outcome | Result and failure codes |
+| --- | --- |
+| `UP` | Final 2xx. Failure code is null. |
+| `DOWN` | `REDIRECT_NOT_FOLLOWED` for ordinary redirects. `HTTP_STATUS_ERROR` for other final non-2xx responses, including 304. `DNS_NOT_FOUND` for negative or empty DNS answers. `CONNECTION_FAILED`, `CONNECTION_TIMEOUT`, `TLS_ERROR`, `TIMEOUT`, `RESPONSE_HEADERS_TOO_LARGE`, or `INVALID_HTTP_RESPONSE` for target-facing failures. |
+| `UNKNOWN` | `INVALID_TARGET`, `TARGET_NOT_ALLOWED`, `DNS_UNAVAILABLE`, `ENGINE_BUSY`, `CHECK_CANCELLED`, or `INTERNAL_CHECK_ERROR`. Recognizable local failures such as exhausted file descriptors are internal errors. |
+
+Connection failures and timeouts can also result from intervening networks. These signals cannot reliably identify which system failed. Fixed per-process limits apply to future manual and scheduled callers alike. The engine has no invocation from Express, monitor CRUD, or a scheduler, and returns results directly to its caller.
+
+Production must also isolate outbound traffic, block internal services and cloud metadata, deny WolfSense-owned destinations, enforce egress traffic limits, configure trusted DNS resolvers, and review special-purpose address ranges as they change. Global allocation alone does not establish that a destination is authorized or reachable from the checker. [OWASP SSRF prevention guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
 
 ## Login and session creation
 

@@ -1,4 +1,5 @@
 import dns from 'node:dns/promises';
+import { addAbortListener } from 'node:events';
 import { BlockList, isIP } from 'node:net';
 import { monitorPolicy } from '../config/monitor.js';
 import { ApiError } from './ApiError.js';
@@ -90,28 +91,33 @@ export function parseMonitorUrl(value) {
   return url;
 }
 
-async function resolveMonitorHostname(hostname) {
+async function resolveMonitorHostname(hostname, signal) {
+  signal?.throwIfAborted();
   const { deadlineMs, maxConcurrent } = monitorPolicy.dns;
   if (activeResolutions >= maxConcurrent) throw dnsUnavailable();
   const resolver = new dns.Resolver({ timeout: deadlineMs, tries: 1 });
   activeResolutions += 1;
   let timeout;
+  let abortListener;
   // Resolve the absolute DNS name to avoid local search suffixes.
   const name = `${hostname}.`;
   const results = Promise.allSettled([
-    Promise.resolve().then(() => resolver.resolve4(name)),
-    Promise.resolve().then(() => resolver.resolve6(name)),
+    Promise.resolve().then(() => { signal?.throwIfAborted(); return resolver.resolve4(name); }),
+    Promise.resolve().then(() => { signal?.throwIfAborted(); return resolver.resolve6(name); }),
   ]).finally(() => { activeResolutions -= 1; });
   const deadline = new Promise((_, reject) => {
-    timeout = setTimeout(() => {
-      reject(dnsUnavailable());
-      resolver.cancel();
-    }, deadlineMs);
+    function stop(error) {
+      reject(error);
+      // Native settlement, even if cancellation fails, owns the DNS slot.
+      try { resolver.cancel(); } catch { /* The outstanding queries still own their slot. */ }
+    }
+    timeout = setTimeout(() => stop(dnsUnavailable()), deadlineMs);
+    if (signal) abortListener = addAbortListener(signal, () => stop(signal.reason));
   });
 
   try {
     const answers = await Promise.race([results, deadline]);
-    let addressCount = 0;
+    const candidates = [];
     let nonexistent = false;
     for (const [index, answer] of answers.entries()) {
       if (answer.status === 'rejected') {
@@ -125,16 +131,27 @@ async function resolveMonitorHostname(hostname) {
           answer.value.some((address) => isIP(address) !== family || !isPublicMonitorAddress(address))) {
         throw prohibitedTarget();
       }
-      addressCount += answer.value.length;
+      for (const address of answer.value) candidates.push({ address, family });
     }
-    if (nonexistent || addressCount === 0) throw invalidUrl('The monitor hostname could not be resolved.');
+    if (nonexistent || candidates.length === 0) throw invalidUrl('The monitor hostname could not be resolved.');
+    return candidates;
   } finally {
     clearTimeout(timeout);
+    abortListener?.[Symbol.dispose]();
   }
+}
+
+export async function resolveMonitorAddresses(url, signal) {
+  signal?.throwIfAborted();
+  const hostname = url.hostname.replace(/^\[|\]$/g, '');
+  const family = isIP(hostname);
+  if (!family) return resolveMonitorHostname(hostname, signal);
+  if (!isPublicMonitorAddress(hostname)) throw prohibitedTarget();
+  return [{ address: hostname, family }];
 }
 
 export async function validateMonitorTarget(value) {
   const url = parseMonitorUrl(value);
-  if (!url.hostname.startsWith('[') && !isIP(url.hostname)) await resolveMonitorHostname(url.hostname);
+  await resolveMonitorAddresses(url);
   return url.href;
 }

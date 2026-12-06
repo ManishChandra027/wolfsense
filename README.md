@@ -662,7 +662,7 @@ Task 18 passed all 355 automated backend tests on Node.js 24, including 30 mutat
 
 ## Monitor management UI
 
-Verified users can list and create configurations at `/dashboard/monitors` and view a saved record at `/dashboard/monitors/:monitorId`. Both pages support editing, pause, resume, and permanent deletion using the existing API. The forms share the monitor field rules. The edit form sends changed fields, so an unchanged target skips URL admission. Active and Paused describe saved configuration. Availability history depends on the future check engine.
+Verified users can list and create configurations at `/dashboard/monitors` and view a saved record at `/dashboard/monitors/:monitorId`. Both pages support editing, pause, resume, and permanent deletion using the existing API. The forms share the monitor field rules. The edit form sends changed fields, so an unchanged target skips URL admission. Active and Paused describe saved configuration. Availability history depends on future check-result storage.
 
 The list uses the API's opaque cursor, keeps previous cursors in memory, and clears that history when the filter changes. Confirmed writes reload saved data. If a write response is lost or uncertain, the UI blocks further writes in that view until the user refreshes saved state. Mutation requests are never replayed automatically.
 
@@ -673,6 +673,24 @@ Live Chromium verification used Express through Vite, seven migrations on dispos
 The production entry is 415.32 kB minified and 134.91 kB gzipped. The Monitors and Monitor Details route chunks are 3.30 kB and 2.49 kB minified. The monitor pages share an 8.07 kB chunk and the existing frontend validation stack. The build completed without a chunk-size warning.
 
 Task 19 passed a clean frontend install, lint, the production build, 100 frontend tests, and 355 backend regression tests on Node.js 24.
+
+## Secure HTTP health-check engine
+
+`checkMonitorTarget(targetUrl, { signal })` is an internal server operation for one availability check. It reparses the URL, validates fresh DNS answers or the literal IP, and makes a single native HTTP or HTTPS GET to the first approved IPv4 answer, or the first approved IPv6 answer when IPv4 is absent. The request preserves the target authority, path, and query. HTTPS verifies the chain and original name or IP. Configure the final intended endpoint because a redirect is an unsuccessful check.
+
+| Limit | Policy |
+| --- | --- |
+| DNS resolution | 3 seconds and 16 concurrent domain resolutions per process, shared with URL admission |
+| TCP connection and TLS handshake | 5 seconds combined |
+| Entire check through final headers | 10 seconds, including DNS |
+| Response headers | 16 KiB |
+| Active checks | 10 per process, with immediate `ENGINE_BUSY` on overflow |
+
+The result contains `outcome`, `statusCode`, `responseTimeMs`, `durationMs`, `failureCode`, and UTC `checkedAt`. Only a final 2xx response is `UP`. Target failures are `DOWN`. Policy, cancellation, overload, and recognizable local infrastructure failures are `UNKNOWN`. Future manual and scheduled callers share the same capacity. The engine is independent of monitor CRUD, startup, and PostgreSQL. [Execution flow, failure codes, and production egress requirements](docs/architecture.md#secure-http-health-check-engine)
+
+Run `npm test -- tests/health-check.test.js tests/health-check-transport.test.js` from `server/` to verify the engine with controlled DNS and loopback HTTP, TCP, and TLS fixtures. The HTTPS fixtures trust a test CA only inside the test process.
+
+Task 20 verification covered 389 backend tests on Node.js 24, including 34 new engine and transport cases, and seven live monitor and authentication suites on disposable PostgreSQL. The 100 frontend regression tests passed on a retry-enabled rerun after a signup page timing failure. The development migration ledger still shows two applied and five pending migrations.
 
 ## Documentation
 
