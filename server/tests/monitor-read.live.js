@@ -42,8 +42,8 @@ async function account(label, verified = true) {
 async function seedMonitor(owner, tail, createdAt, isActive = true) {
   const id = `00000000-0000-4000-8000-${String(tail).padStart(12, '0')}`;
   await db.query(`
-    INSERT INTO public.monitors (id, user_id, name, target_url, created_at, updated_at, is_active)
-    VALUES ($1, $2, $3, $4, $5, $5, $6)
+    INSERT INTO public.monitors (id, user_id, name, target_url, created_at, updated_at, is_active, next_check_at)
+    VALUES ($1, $2, $3, $4, $5, $5, $6, CASE WHEN $6 THEN statement_timestamp() END)
   `, [id, owner.id, 'Shared configuration', storedUrl, createdAt, isActive]);
   return id;
 }
@@ -82,7 +82,7 @@ try {
       (SELECT count(*)::int FROM public.users) AS users,
       (SELECT count(*)::int FROM public.monitors) AS monitors
   `);
-  assert.deepEqual(identity, { name: 'wolfsense_monitor_read_test', port: Number(target.port), migrations: 8, users: 0, monitors: 0 });
+  assert.deepEqual(identity, { name: 'wolfsense_monitor_read_test', port: Number(target.port), migrations: 9, users: 0, monitors: 0 });
 
   stage = 'authenticated fixtures';
   const owner = await account('read-owner');

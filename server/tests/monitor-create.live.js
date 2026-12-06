@@ -81,7 +81,7 @@ try {
       (SELECT count(*)::int FROM public.users) AS users,
       (SELECT count(*)::int FROM public.monitors) AS monitors
   `);
-  assert.deepEqual(identity, { name: 'wolfsense_monitor_api_test', port: Number(target.port), migrations: 8, users: 0, monitors: 0 });
+  assert.deepEqual(identity, { name: 'wolfsense_monitor_api_test', port: Number(target.port), migrations: 9, users: 0, monitors: 0 });
 
   stage = 'setup and health';
   await request(app).get(api + '/health').expect(200);
@@ -122,8 +122,8 @@ try {
 
   stage = 'paused monitors, final slot contention and independent quotas';
   await db.query(`
-    INSERT INTO public.monitors (user_id, name, target_url, is_active)
-    SELECT $1, 'Paused fixture', $2, false FROM generate_series(1, 18)
+    INSERT INTO public.monitors (user_id, name, target_url, is_active, next_check_at)
+    SELECT $1, 'Paused fixture', $2, false, NULL FROM generate_series(1, 18)
   `, [owner.id, canonicalUrl]);
   assert.equal(await ownerCount(owner.id), 19);
   const guard = await db.connect();

@@ -24,7 +24,7 @@ Start with a reliable view of whether applications are up and how they respond. 
 | Language | JavaScript with ES Modules |
 | Client | React with ES Modules, Vite, Tailwind CSS v4, React Router DOM, Redux Toolkit, React Redux, React Hook Form, Axios |
 | UI | Recharts, Lucide React, Sonner |
-| Server | Node.js, Express.js, dotenv, Zod, Pino, express-rate-limit, node-cron |
+| Server | Node.js, Express.js, dotenv, Zod, Pino, express-rate-limit, native timers |
 | Data | PostgreSQL, pg (node-postgres), raw parameterized SQL, node-pg-migrate |
 | Authentication | Argon2id, jsonwebtoken, cookie-parser, and PostgreSQL-backed sessions |
 | Testing | Vitest, Supertest, React Testing Library, jsdom |
@@ -546,7 +546,7 @@ The seventh migration creates `public.monitors`. Each user can own multiple moni
 
 The owner-first index on `(user_id, created_at DESC, id DESC)` supports ordered pages and finds child rows during owner deletion. UUID order breaks creation-time ties. Monitor names and URLs can repeat within or across accounts. [PostgreSQL foreign keys and referencing indexes](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK)
 
-V1 plans GET availability checks for public HTTP and HTTPS targets. Supported intervals are 1, 5, 15, 30, and 60 minutes, with 5 minutes as the default. Intervals express the desired frequency. `is_active` enables or pauses scheduling, and paused monitors must be excluded from scheduled checks. Recorded check results will determine availability.
+V1 uses GET availability checks for public HTTP and HTTPS targets. Supported intervals are 1, 5, 15, 30, and 60 minutes, with 5 minutes as the default. Intervals express the desired frequency. `is_active` enables or pauses scheduling, and paused monitors must be excluded from scheduled checks. Recorded check results will determine availability.
 
 Run `npm run migrate:up` from `server/` to apply pending migrations. The CLI uses the base database configuration and runs separately from server startup. When this migration is the latest applied change, `npm run migrate:down` deletes the monitor table, indexes, and monitor rows. The account and authentication schema retains its prior state.
 
@@ -609,7 +609,7 @@ Errors include a request ID. Monitor names, raw URLs, query values, and resolver
 
 Task 16 passed 271 automated backend tests on Node.js 24, including 91 new tests using mocked DNS and SQL. The live suite on disposable PostgreSQL 18.7 with fake DNS verified canonical storage, verified-account ownership, duplicate targets, paused records, independent quotas, and a last-slot race with one 201 and one 409. An injected commit failure rolled back the insert. The monitor migration and all three authentication live suites also passed on disposable databases.
 
-For the live create suite, apply all eight migrations to a fresh disposable database named `wolfsense_monitor_api_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-create.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_API_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`. It creates test accounts and a test trigger on the disposable database. The suite supplies fake DNS results.
+For the live create suite, apply all nine migrations to a fresh disposable database named `wolfsense_monitor_api_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-create.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_API_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`. It creates test accounts and a test trigger on the disposable database. The suite supplies fake DNS results.
 
 ## List and view monitors
 
@@ -642,13 +642,13 @@ List and detail share provisional limits of 600 requests per minute per process,
 
 Task 17 passed all 325 automated backend tests on Node.js 24, including 54 new read tests. Disposable PostgreSQL 18.7 verified account isolation, enabled and paused filters, empty pages, tied timestamps, different microseconds in the same millisecond, and insertion between page requests. The monitor migration, monitor creation, and three live authentication suites also passed.
 
-To reproduce the live read checks, apply all eight migrations to a fresh disposable database named `wolfsense_monitor_read_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-read.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_READ_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`.
+To reproduce the live read checks, apply all nine migrations to a fresh disposable database named `wolfsense_monitor_read_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-read.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_READ_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`.
 
 ## Edit, pause, resume, or delete a monitor
 
 Use `PATCH /api/v1/monitors/:monitorId` with any nonempty combination of `name`, `targetUrl`, `intervalSeconds`, and `isActive`. For example, `{"name":"Production API V2","intervalSeconds":60}` edits two fields. A PATCH changes the supplied fields, refreshes `updatedAt`, and returns HTTP 200 with `data.monitor` and the message `Monitor updated successfully.`
 
-Send `{"isActive":false}` to pause or `{"isActive":true}` to resume. Repeating a state request preserves the requested state and may advance `updatedAt`. Omitted fields retain their saved values. State changes affect configuration and future scheduling eligibility.
+Send `{"isActive":false}` to pause or `{"isActive":true}` to resume. Repeating a state request preserves the requested state and may advance `updatedAt`. Omitted fields retain their saved values. Pausing clears the automatic schedule, and resuming makes the monitor immediately eligible.
 
 Send `DELETE /api/v1/monitors/:monitorId` without a body or with an empty JSON object for permanent deletion. HTTP 200 returns `{"success":true,"message":"Monitor deleted successfully."}`. Successful deletion frees one account quota slot and permanently deletes the monitor's check history. Paused monitors continue counting toward the quota.
 
@@ -656,7 +656,7 @@ Both routes require an active session, verified email, and `X-CSRF-Protection: 1
 
 PATCH and DELETE share provisional process-local limits of 180 requests per minute per process, 60 per 15 minutes per socket peer, and 40 per 15 minutes per account. A rate-limited response includes `429 RATE_LIMITED` and `Retry-After`. Concurrent changes to separate fields survive. The last successful write wins for edits to the same field. [Monitor mutation architecture](docs/architecture.md#monitor-mutations)
 
-To reproduce live mutation verification, apply all eight migrations to a fresh disposable database named `wolfsense_monitor_mutation_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-mutation.live.js` with its `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_MUTATION_TEST_PORT`, and a test-only `ACCESS_TOKEN_SECRET`. The suite supplies fake DNS results.
+To reproduce live mutation verification, apply all nine migrations to a fresh disposable database named `wolfsense_monitor_mutation_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-mutation.live.js` with its `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_MUTATION_TEST_PORT`, and a test-only `ACCESS_TOKEN_SECRET`. The suite supplies fake DNS results.
 
 Task 18 passed all 355 automated backend tests on Node.js 24, including 30 mutation tests. On disposable PostgreSQL 18.7, concurrent edits to separate fields both persisted, deletion during DNS prevented the pending PATCH from updating the row, and one replacement creation succeeded after quota release. Monitor migration, creation, listing, and all three authentication live suites passed.
 
@@ -719,9 +719,25 @@ A completed execution starts a 60-second monitor cooldown. A cooldown response i
 
 If the POST times out or reports a persistence failure, use **Check result** to look up the original attempt UUID. HTTP 404 means the outcome is still unconfirmed. The UI keeps the ID in memory for the current interaction and issues the POST only on a deliberate action. The stable UUID protects saved rows from duplication, and in-flight coordination is process-local. [Execution, errors, cancellation, and reconciliation](docs/architecture.md#manual-health-check-execution)
 
-For live verification, apply all eight migrations to a fresh disposable `wolfsense_manual_check_test` database on `127.0.0.1`. From `server/`, run `node tests/manual-check.live.js` with `NODE_ENV=test`, its `DATABASE_URL`, its port in `WOLFSENSE_MANUAL_CHECK_TEST_PORT`, a test signing secret, and `MONITOR_EXECUTION_ENABLED=true`. The script uses a deterministic engine fixture. Optional `WOLFSENSE_BROWSER_MODULE` and `WOLFSENSE_BROWSER_EXECUTABLE` paths enable the Vite and Chromium scenarios.
+For live verification, apply all nine migrations to a fresh disposable `wolfsense_manual_check_test` database on `127.0.0.1`. From `server/`, run `node tests/manual-check.live.js` with `NODE_ENV=test`, its `DATABASE_URL`, its port in `WOLFSENSE_MANUAL_CHECK_TEST_PORT`, a test signing secret, and `MONITOR_EXECUTION_ENABLED=true`. The script uses a deterministic engine fixture. Optional `WOLFSENSE_BROWSER_MODULE` and `WOLFSENSE_BROWSER_EXECUTABLE` paths enable the Vite and Chromium scenarios.
 
-Task 22 passed 462 backend tests, 109 frontend tests without retries, the clean client install, ESLint, and the production build on Node.js 24. The dedicated HTTP and TLS regression run passed 34 tests. Nine live suites passed with disposable PostgreSQL 18.7, including manual execution and reconciliation through Express, and the Vite and Chromium scenarios passed at 1,440 px and 390 px. The read-only development migration ledger shows two applied and six pending.
+Task 22 passed 462 backend tests, 109 frontend tests without retries, the clean client install, ESLint, and the production build on Node.js 24. The dedicated HTTP and TLS regression run passed 34 tests. Nine live suites passed with disposable PostgreSQL 18.7, including manual execution and reconciliation through Express, and the Vite and Chromium scenarios passed at 1,440 px and 390 px. At that point the read-only development ledger showed two applied and six pending migrations.
+
+## Automatic monitoring
+
+The scheduler uses PostgreSQL to track when each monitor is next due. Apply migration nine explicitly before deploying this backend version. It adds the internal `monitors.next_check_at` column and the due-monitor and history-expiration indexes. Existing active monitors become eligible and paused monitors receive no schedule. A rollback removes the scheduling field and indexes and preserves configurations and check history remaining at rollback time.
+
+Both `MONITOR_EXECUTION_ENABLED` and `MONITOR_SCHEDULER_ENABLED` must be explicitly `true` for automatic monitoring. Each defaults to `false` in every environment. The HTTP server starts the scheduler after listening, and a schema check and initial retention batch precede the first dispatch. With the scheduler flag off, the execution flag can still enable manual checks.
+
+Every five seconds, a native timer polls for up to 20 oldest-due active monitors with verified owners. The scheduler reserves at most five at a time, sharing a per-monitor guard with manual checks. Each reservation advances the next due time using the current database interval before the secure check begins. Paused monitors are excluded, restarts preserve due times, and downtime does not cause a burst of missed checks. Configured intervals are desired frequencies and can slip under load.
+
+Every minute while automatic monitoring operates, retention removes up to 1,000 observations older than 30 days. Cleanup covers both sources and every target revision. Expired rows may remain until a later batch, and a manual attempt can return 404 after it expires. If maintenance fails, scheduled dispatch pauses until a later cleanup succeeds.
+
+Deploy V1 with **one monitoring application process**. Keep the scheduler disabled in production until egress is isolated, internal and cloud metadata services and WolfSense-owned infrastructure are blocked, and trusted DNS, destination policy maintenance, and traffic controls are in place. [Scheduling, retention, and shutdown details](docs/architecture.md#automatic-monitoring-scheduler)
+
+Run `node tests/monitor-scheduler.live.js` from `server/` with `NODE_ENV=test`, both monitoring flags enabled, a test signing secret, and a dedicated empty database named `wolfsense_monitor_scheduler_test` on `127.0.0.1`. Supply its `DATABASE_URL` and set `WOLFSENSE_SCHEDULER_TEST_PORT` to its explicit port. The suite applies all nine migrations, uses fake engine outcomes, and starts and stops isolated server processes.
+
+Task 23 passed 478 backend tests and 109 frontend tests without retries on Node.js 24. The dedicated engine and controlled HTTP/TLS run passed 34 tests. Ten disposable PostgreSQL 18.7 suites passed, including scheduler restart, shutdown, bounded retention, and rollback and reapplication. The read-only development ledger showed two applied and seven pending migrations.
 
 ## Documentation
 

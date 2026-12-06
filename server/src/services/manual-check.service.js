@@ -5,9 +5,8 @@ import { findOwnerMonitorCheckSnapshot } from '../repositories/monitor.repositor
 import { ApiError } from '../utils/ApiError.js';
 import { checkMonitorTarget } from './health-check.service.js';
 import { recordMonitorCheck } from './monitor-check.service.js';
+import { acquireMonitorExecution, isMonitorExecuting, monitorExecutionSignal } from './monitor-execution.service.js';
 
-const shutdown = new AbortController();
-const activeMonitors = new Map();
 const activeAccounts = new Set();
 const activeAttempts = new Set();
 const cooldowns = new Map();
@@ -19,11 +18,6 @@ const notFound = () => new ApiError(404, 'Monitor not found.', 'MONITOR_NOT_FOUN
 const paused = () => new ApiError(409, 'Resume this monitor before checking it.', 'MONITOR_PAUSED');
 const conflict = () => new ApiError(409, 'This check attempt conflicts with another attempt.', 'MONITOR_CHECK_CONFLICT');
 
-export function stopManualChecks() {
-  shutdown.abort();
-  return Promise.all(activeMonitors.values());
-}
-
 export async function getManualCheck(userId, monitorId, attemptId) {
   const check = await findOwnerManualCheck(userId, monitorId, attemptId);
   if (!check) throw new ApiError(404, 'Monitor check not found.', 'MONITOR_CHECK_NOT_FOUND');
@@ -31,20 +25,20 @@ export async function getManualCheck(userId, monitorId, attemptId) {
 }
 
 export async function runManualCheck(userId, monitorId, attemptId, clientSignal) {
-  const signal = clientSignal ? AbortSignal.any([shutdown.signal, clientSignal]) : shutdown.signal;
-  const snapshot = await findOwnerMonitorCheckSnapshot(userId, monitorId);
-  if (!snapshot) throw notFound();
+  const signal = clientSignal ? AbortSignal.any([monitorExecutionSignal, clientSignal]) : monitorExecutionSignal;
+  const initial = await findOwnerMonitorCheckSnapshot(userId, monitorId);
+  if (!initial) throw notFound();
   const existing = await findOwnerManualCheck(userId, monitorId, attemptId);
   if (existing) return { check: existing, created: false };
-  if (!env.MONITOR_EXECUTION_ENABLED || shutdown.signal.aborted) throw unavailable();
+  if (!env.MONITOR_EXECUTION_ENABLED || monitorExecutionSignal.aborted) throw unavailable();
   if (signal.aborted) throw cancelled();
-  if (!snapshot.isActive) throw paused();
+  if (!initial.isActive) throw paused();
 
-  if (activeMonitors.has(monitorId) || activeAccounts.has(userId)) {
-    throw new ApiError(409, 'A manual check is already running.', 'MONITOR_CHECK_IN_PROGRESS');
+  if (isMonitorExecuting(monitorId) || activeAccounts.has(userId)) {
+    throw new ApiError(409, 'A monitor check is already running.', 'MONITOR_CHECK_IN_PROGRESS');
   }
   if (activeAttempts.has(attemptId)) throw conflict();
-  const { cooldownMs, maxConcurrent, maxCooldownEntries } = monitorPolicy.manualCheck;
+  const { cooldownMs, maxCooldownEntries } = monitorPolicy.manualCheck;
   const now = performance.now();
   for (const [id, deadline] of cooldowns) {
     if (deadline <= now) cooldowns.delete(id);
@@ -55,14 +49,21 @@ export async function runManualCheck(userId, monitorId, attemptId, clientSignal)
     error.retryAfter = Math.ceil((deadline - now) / 1000);
     throw error;
   }
-  if (activeMonitors.size >= maxConcurrent || cooldowns.size + activeMonitors.size >= maxCooldownEntries) throw busy();
+  if (cooldowns.size + activeAccounts.size >= maxCooldownEntries) throw busy();
 
-  const finished = Promise.withResolvers();
-  activeMonitors.set(monitorId, finished.promise);
+  const release = acquireMonitorExecution(monitorId, 'MANUAL');
+  if (!release) throw busy();
   activeAccounts.add(userId);
   activeAttempts.add(attemptId);
   let completed = false;
   try {
+    const snapshot = await findOwnerMonitorCheckSnapshot(userId, monitorId);
+    if (!snapshot) throw notFound();
+    const matching = await findOwnerManualCheck(userId, monitorId, attemptId);
+    if (matching) return { check: matching, created: false };
+    if (signal.aborted) throw cancelled();
+    if (!snapshot.isActive) throw paused();
+
     const result = await checkMonitorTarget(snapshot.targetUrl, { signal });
     if (signal.aborted || result.failureCode === 'CHECK_CANCELLED') throw cancelled();
     if (result.failureCode === 'ENGINE_BUSY') throw busy();
@@ -86,9 +87,8 @@ export async function runManualCheck(userId, monitorId, attemptId, clientSignal)
     throw new ApiError(500, 'The monitor check could not be stored.', 'MONITOR_CHECK_PERSISTENCE_FAILED');
   } finally {
     if (completed) cooldowns.set(monitorId, performance.now() + cooldownMs);
-    activeMonitors.delete(monitorId);
     activeAccounts.delete(userId);
     activeAttempts.delete(attemptId);
-    finished.resolve();
+    release();
   }
 }

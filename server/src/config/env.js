@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { baseEnvSchema, readEnv } from './environment.js';
 
 const secretSchema = z.string().regex(/^[a-fA-F0-9]{64}$/);
+const monitoringFlag = z.enum(['true', 'false']).default('false').transform((value) => value === 'true');
 const smtpKeys = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM'];
 
 function isHttpOrigin(value) {
@@ -15,7 +16,8 @@ function isHttpOrigin(value) {
 
 const envSchema = baseEnvSchema.extend({
   ACCESS_TOKEN_SECRET: secretSchema,
-  MONITOR_EXECUTION_ENABLED: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+  MONITOR_EXECUTION_ENABLED: monitoringFlag,
+  MONITOR_SCHEDULER_ENABLED: monitoringFlag,
   AUTH_TRUSTED_ORIGINS: z.string()
     .transform((value) => value.split(',').map((origin) => origin.trim()))
     .pipe(z.array(z.string().refine(isHttpOrigin)).min(1))

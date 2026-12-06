@@ -157,7 +157,7 @@ try {
     (SELECT count(*)::int FROM public.pgmigrations) AS migrations,
     NOT EXISTS (SELECT 1 FROM public.users) AND NOT EXISTS (SELECT 1 FROM public.monitors)
       AND NOT EXISTS (SELECT 1 FROM public.monitor_checks) AS empty`);
-  assert.deepEqual(identity, { name: databaseName, port: Number(target.port), migrations: 8, empty: true });
+  assert.deepEqual(identity, { name: databaseName, port: Number(target.port), migrations: 9, empty: true });
   const owner = await account('owner');
   const other = await account('other');
 

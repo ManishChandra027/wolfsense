@@ -2,6 +2,8 @@ import { getPool } from '../db/index.js';
 
 const publicMonitorColumns = `id, name, target_url AS "targetUrl", interval_seconds AS "intervalSeconds",
   is_active AS "isActive", created_at AS "createdAt", updated_at AS "updatedAt"`;
+const checkSnapshotColumns = `id, user_id AS "userId", target_url AS "targetUrl",
+       target_revision AS "targetRevision", is_active AS "isActive"`;
 
 const updateColumns = {
   name: 'name',
@@ -71,8 +73,7 @@ export async function findOwnerMonitor(userId, monitorId) {
 // Passing a transaction client locks the current row until persistence commits.
 export async function findOwnerMonitorCheckSnapshot(userId, monitorId, client) {
   const { rows: [snapshot] } = await (client ?? getPool()).query(
-    `SELECT id, user_id AS "userId", target_url AS "targetUrl",
-       target_revision AS "targetRevision", is_active AS "isActive"
+    `SELECT ${checkSnapshotColumns}
      FROM public.monitors WHERE id = $1 AND user_id = $2${client ? ' FOR NO KEY UPDATE' : ''}`,
     [monitorId, userId],
   );
@@ -90,13 +91,23 @@ export async function ownerMonitorExists(userId, monitorId) {
 export async function updateOwnerMonitor(userId, monitorId, input) {
   const values = [monitorId, userId];
   const assignments = [];
+  const next = { isActive: 'is_active', targetUrl: 'target_url', intervalSeconds: 'interval_seconds' };
   for (const [field, column] of Object.entries(updateColumns)) {
     if (!Object.hasOwn(input, field)) continue;
-    const position = values.push(input[field]);
-    assignments.push(`${column} = $${position}`);
+    const parameter = '$' + values.push(input[field]);
+    assignments.push(`${column} = ${parameter}`);
+    if (Object.hasOwn(next, field)) next[field] = parameter;
     if (field === 'targetUrl') {
-      assignments.push(`target_revision = target_revision + CASE WHEN target_url IS DISTINCT FROM $${position} THEN 1 ELSE 0 END`);
+      assignments.push(`target_revision = target_revision + CASE WHEN target_url IS DISTINCT FROM ${parameter} THEN 1 ELSE 0 END`);
     }
+  }
+  if (next.isActive !== 'is_active' || next.targetUrl !== 'target_url' || next.intervalSeconds !== 'interval_seconds') {
+    assignments.push(`next_check_at = CASE
+      WHEN NOT ${next.isActive} THEN NULL
+      WHEN NOT is_active OR target_url IS DISTINCT FROM ${next.targetUrl} THEN clock_timestamp()
+      WHEN interval_seconds IS DISTINCT FROM ${next.intervalSeconds} THEN
+        clock_timestamp() + ${next.intervalSeconds} * INTERVAL '1 second'
+      ELSE next_check_at END`);
   }
   assignments.push('updated_at = clock_timestamp()');
   const { rows: [monitor] } = await getPool().query(
@@ -105,6 +116,33 @@ export async function updateOwnerMonitor(userId, monitorId, input) {
     values,
   );
   return monitor;
+}
+
+export async function verifyMonitorScheduleSchema() {
+  await getPool().query('SELECT next_check_at FROM public.monitors LIMIT 0');
+}
+
+export async function listDueMonitorIds(limit, excludedIds) {
+  const { rows } = await getPool().query(
+    `SELECT m.id FROM public.monitors m JOIN public.users u ON u.id = m.user_id
+     WHERE m.is_active = true AND m.next_check_at <= statement_timestamp()
+       AND u.email_verified_at IS NOT NULL AND m.id <> ALL($2::uuid[])
+     ORDER BY m.next_check_at, m.id LIMIT $1`,
+    [limit, excludedIds],
+  );
+  return rows.map(({ id }) => id);
+}
+
+export async function reserveDueMonitor(monitorId) {
+  const { rows: [snapshot] } = await getPool().query(
+    `UPDATE public.monitors m
+     SET next_check_at = clock_timestamp() + m.interval_seconds * INTERVAL '1 second'
+     WHERE m.id = $1 AND m.is_active = true AND m.next_check_at <= statement_timestamp()
+       AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = m.user_id AND u.email_verified_at IS NOT NULL)
+     RETURNING ${checkSnapshotColumns}`,
+    [monitorId],
+  );
+  return snapshot;
 }
 
 export async function deleteOwnerMonitor(userId, monitorId) {

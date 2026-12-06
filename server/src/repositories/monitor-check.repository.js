@@ -27,3 +27,16 @@ export async function findOwnerManualCheck(userId, monitorId, attemptId) {
   );
   return check;
 }
+
+export async function deleteExpiredMonitorChecks(retentionDays, batchSize) {
+  const { rowCount } = await getPool().query(
+    `WITH expired AS (
+       SELECT id FROM public.monitor_checks
+       WHERE checked_at < statement_timestamp() - $1::integer * INTERVAL '24 hours'
+       ORDER BY checked_at, id LIMIT $2 FOR UPDATE SKIP LOCKED
+     )
+     DELETE FROM public.monitor_checks c USING expired WHERE c.id = expired.id`,
+    [retentionDays, batchSize],
+  );
+  return rowCount;
+}

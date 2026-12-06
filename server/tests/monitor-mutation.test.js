@@ -87,7 +87,10 @@ it.each([
   expect(response.body).toEqual({ success: true, message: 'Monitor updated successfully.',
     data: { monitor: { ...initial, ...changes, updatedAt } } });
   const [sql, params] = query.mock.lastCall;
-  expect(sql).toContain(`SET ${clauses}, updated_at = clock_timestamp()`);
+  expect(sql).toContain(`SET ${clauses},`);
+  expect(sql).toContain('updated_at = clock_timestamp()');
+  const publicColumns = sql.split(' RETURNING ')[1];
+  expect(publicColumns).not.toContain('next_check_at');
   expect(sql).toContain('WHERE id = $1 AND user_id = $2 RETURNING id, name');
   expect(params.slice(0, 2)).toEqual([id, owner.id]);
   expect(resolve4).not.toHaveBeenCalled();

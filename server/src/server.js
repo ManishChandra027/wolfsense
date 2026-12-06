@@ -2,7 +2,8 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import app from './app.js';
 import { closeDatabasePool, verifyDatabaseConnection } from './db/index.js';
-import { stopManualChecks } from './services/manual-check.service.js';
+import { stopMonitorExecutions } from './services/monitor-execution.service.js';
+import { startMonitorScheduler, stopMonitorScheduler } from './services/monitor-scheduler.service.js';
 
 const shutdownTimeoutMs = 10_000;
 let server;
@@ -11,7 +12,8 @@ let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
-  const manualChecks = stopManualChecks();
+  const scheduler = stopMonitorScheduler();
+  const checks = stopMonitorExecutions();
 
   const timeout = setTimeout(() => {
     logger.fatal({ event: 'shutdown_timeout', timeoutMs: shutdownTimeoutMs }, 'WolfSense shutdown timed out');
@@ -30,7 +32,7 @@ async function shutdown() {
   }
 
   try {
-    await manualChecks;
+    await Promise.all([scheduler, checks]);
     await closeDatabasePool();
   } catch {
     logger.error({ event: 'shutdown_failed', resource: 'database' }, 'Could not close the PostgreSQL connection pool');
@@ -71,6 +73,7 @@ async function start() {
   server = app.listen(env.PORT);
   server.once('listening', () => {
     logger.info({ event: 'http_listening', port: env.PORT }, 'WolfSense API listening');
+    if (!shuttingDown) startMonitorScheduler();
   });
   server.on('error', (error) => {
     const message = error.code === 'EADDRINUSE'

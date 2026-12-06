@@ -7,7 +7,7 @@ import { manualCheckLimits } from '../src/middleware/monitor-rate-limit.middlewa
 import { findOwnerManualCheck } from '../src/repositories/monitor-check.repository.js';
 import { findOwnerMonitorCheckSnapshot } from '../src/repositories/monitor.repository.js';
 import { checkMonitorTarget } from '../src/services/health-check.service.js';
-import { stopManualChecks } from '../src/services/manual-check.service.js';
+import { stopMonitorExecutions } from '../src/services/monitor-execution.service.js';
 import { recordMonitorCheck } from '../src/services/monitor-check.service.js';
 import { ApiError } from '../src/utils/ApiError.js';
 import { signAccessToken } from '../src/utils/token.js';
@@ -257,7 +257,7 @@ it('stops new execution on shutdown and aborts outstanding network work', async 
   });
   const response = post().then((result) => result);
   const signal = await started.promise;
-  await stopManualChecks();
+  await stopMonitorExecutions();
   expect(signal.aborted).toBe(true);
   expect((await response).body.code).toBe('MONITOR_CHECK_CANCELLED');
   expect((await post({ monitor: addMonitor() }).expect(503)).body.code).toBe('MONITOR_EXECUTION_DISABLED');

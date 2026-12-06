@@ -98,7 +98,7 @@ PATCH and DELETE use parameterized SQL scoped to the monitor UUID and the authen
 
 A URL change checks ownership before admission and repeats the scope in the final UPDATE. DNS runs outside a transaction and without a row lock. A failed check leaves the saved configuration intact. If deletion wins during admission, the final UPDATE affects zero rows and returns 404. Pause and resume set an explicit desired state. DELETE removes the row permanently and frees quota capacity once committed.
 
-Future scheduling must exclude paused monitors and account for resume eligibility. Check-result persistence rejects late results for missing or changed targets. Permanent monitor deletion cascades to its check history. [Monitor mutation API](../README.md#edit-pause-resume-or-delete-a-monitor)
+The scheduler excludes paused monitors. Resuming makes the monitor immediately eligible. Check-result persistence rejects late results for missing or changed targets. Permanent monitor deletion cascades to its check history. [Monitor mutation API](../README.md#edit-pause-resume-or-delete-a-monitor)
 
 The migration runs through the existing locked, transactional CLI as a separate deployment step. Rolling back the seventh migration removes the monitor table, its indexes, and saved monitor data. [Monitor schema and test instructions](../README.md#monitor-database-foundation)
 
@@ -118,7 +118,7 @@ The engine returns only `outcome`, `statusCode`, `responseTimeMs`, `durationMs`,
 | `DOWN` | `REDIRECT_NOT_FOLLOWED` for ordinary redirects. `HTTP_STATUS_ERROR` for other final non-2xx responses, including 304. `DNS_NOT_FOUND` for negative or empty DNS answers. `CONNECTION_FAILED`, `CONNECTION_TIMEOUT`, `TLS_ERROR`, `TIMEOUT`, `RESPONSE_HEADERS_TOO_LARGE`, or `INVALID_HTTP_RESPONSE` for target-facing failures. |
 | `UNKNOWN` | `INVALID_TARGET`, `TARGET_NOT_ALLOWED`, `DNS_UNAVAILABLE`, `ENGINE_BUSY`, `CHECK_CANCELLED`, or `INTERNAL_CHECK_ERROR`. Recognizable local failures such as exhausted file descriptors are internal errors. |
 
-Connection failures and timeouts can also result from intervening networks. These signals cannot reliably identify which system failed. Fixed per-process limits apply to the manual caller and future scheduled callers. The manual-check service invokes the engine only for authorized and admitted attempts.
+Connection failures and timeouts can also result from intervening networks. These signals cannot reliably identify which system failed. The manual and scheduled callers share the engine's per-process limits and destination checks.
 
 Production must also isolate outbound traffic, block internal services and cloud metadata, deny WolfSense-owned destinations, enforce egress traffic limits, configure trusted DNS resolvers, and review special-purpose address ranges as they change. Global allocation alone does not establish that a destination is authorized or reachable from the checker. [OWASP SSRF prevention guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
 
@@ -145,7 +145,7 @@ The primary key rejects repeat attempt UUIDs without replacing existing results.
 
 The history index `(monitor_id, checked_at DESC, id DESC)` supports all-revision paging and latest-check queries with UUID tie-breaking. It also supports cascades by its monitor prefix. The current-target index `(monitor_id, target_revision, checked_at DESC, id DESC)` adds the revision prefix for current-target time-window queries without scanning older revisions. The separate history index preserves chronological ordering across revision boundaries. Future pagination must preserve microseconds. Future uptime is the sample-based `UP / (UP + DOWN) × 100` for the current revision, with `UNKNOWN` counted separately and availability reported as unavailable when the denominator is zero.
 
-The proposed raw retention window is 30 days. At 60, 300, 900, 1,800, and 3,600 seconds, a continuously checked monitor can produce roughly 43,200, 8,640, 2,880, 1,440, and 720 scheduled rows per 30 days, respectively, plus manual observations. Twenty one-minute monitors can produce roughly 864,000 scheduled rows per account in that window. Retention enforcement and network egress isolation are prerequisites for continuous production monitoring.
+The raw retention window is 30 days when automatic monitoring operates. At 60, 300, 900, 1,800, and 3,600 seconds, a continuously checked monitor can produce roughly 43,200, 8,640, 2,880, 1,440, and 720 scheduled rows per 30 days, respectively, plus manual observations. Twenty one-minute monitors can produce roughly 864,000 scheduled rows per account in that window.
 
 ## Manual health-check execution
 
@@ -169,6 +169,22 @@ Client disconnection and shutdown abort outstanding network requests and prevent
 Monitor Details uses its existing account Web Lock for dispatch and a 30-second Axios timeout on the POST. The lock stays held through acknowledgement or timeout and other tabs can experience contention. Pending checks disable conflicting UI actions. Cooldowns are rendered from a deadline and the server is authoritative. The UI displays only confirmed results, labels historic ones, and holds an uncertain UUID in component memory so the user can perform a read-only lookup. Absent rows are unconfirmed and may still commit. The browser performs no automatic POST replay or attempt polling. Reloading or closing the page loses that local reconciliation state.
 
 Keep production execution disabled until egress is isolated, internal and metadata services and WolfSense-owned destinations are blocked, and trusted DNS, IP policy maintenance, and egress traffic controls are in place. [API and local fixture instructions](../README.md#manual-health-checks)
+
+## Automatic monitoring scheduler
+
+The ninth migration adds nullable `monitors.next_check_at` with a database-time default. A named constraint requires a finite timestamp for active monitors and null for paused monitors. It initializes existing rows under the same rule. A partial index on `(next_check_at, id)` covers active monitors. The `(checked_at, id)` index on `monitor_checks` supports global expiration. Rollback drops the scheduling column, constraint, and both indexes, preserving remaining history and configuration. Reapplication gives active monitors a new initial due time.
+
+The update repository computes schedules from the current database row and the PATCH's final values. Pausing always clears the schedule. A resume or changed canonical target on an active monitor makes it due immediately. Otherwise an actual interval change reschedules from database time plus the new interval. Unchanged relevant fields and name-only edits preserve the due time. Scheduler reservations leave `updated_at` and the target revision alone. Manual executions leave the schedule alone.
+
+One native `setTimeout` loop waits about five seconds between polls. Its initial schema probe and retention pass run before dispatch. Each poll selects at most 20 due IDs, in ascending due-time and UUID order, from active monitors owned by verified users. The query excludes the bounded set of locally executing monitors. The loop acquires a shared guard and conditionally updates one due row, rechecking active state, time, and owner verification. The UPDATE uses the current interval, advances the durable schedule from reservation time, and returns a fresh snapshot. The database operation finishes before any network work.
+
+The shared coordinator allows one execution per monitor, five scheduled executions, and five manual executions per process. The manual path retains one in-flight check per account, its request limits, and its cooldown. Guards cover persistence as well as network execution. The scheduler generates an internal attempt UUID and stores eligible observations as `SCHEDULED` through the revision-aware persistence service. Busy and cancelled results skip persistence. Failure events carry stable categories and exclude target and database diagnostics.
+
+This is single-process, best-effort, start-to-start scheduling. A crash after reservation, saturated capacity, cancellation, or a storage failure can leave a missing observation. Restart uses the saved due times. An overdue monitor gets one reservation and moves forward from current time, without per-interval catch-up. Intervals can slip under load. Multiple monitoring application processes are outside the supported V1 deployment.
+
+Retention uses the database clock and an indexed CTE to select up to 1,000 oldest rows older than 30 days, with UUID ties broken deterministically. `FOR UPDATE SKIP LOCKED` leaves rows under concurrent change for later passes. The single polling loop prevents overlapping cleanup. After a maintenance error, dispatch waits for the next successful cleanup, approximately one minute later. Existing checks can finish. Expiration is bounded and eventual, and manual result lookup can return 404 after a row expires.
+
+The server starts scheduling after listening only when both safety flags are explicitly enabled. Schema changes run through the separate migration CLI. Shutdown clears the scheduler timer, closes both execution paths to new work, cancels active network checks, and waits for polling and already-started persistence before ending the pool. The existing ten-second hard stop still bounds shutdown. Production activation also requires isolated egress, blocks for internal and metadata services and WolfSense-owned infrastructure, trusted DNS, and traffic controls. [Configuration and disposable test instructions](../README.md#automatic-monitoring)
 
 ## Login and session creation
 

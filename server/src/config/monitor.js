@@ -16,6 +16,14 @@ export const monitorPolicy = {
   },
   pagination: { defaultLimit: 10, maxLimit: 20 },
   manualCheck: { cooldownMs: 60_000, maxConcurrent: 5, maxCooldownEntries: 120 },
+  scheduler: {
+    pollMs: 5_000,
+    maxConcurrent: 5,
+    candidateLimit: 20,
+    retentionMs: 60_000,
+    retentionDays: 30,
+    retentionBatchSize: 1_000,
+  },
 };
 
 export const monitorCheckFailures = {
