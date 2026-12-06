@@ -1,11 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
-import { AuthError } from '../components/auth/AuthFormShell.jsx';
-import Button from '../components/common/Button.jsx';
 import Card from '../components/common/Card.jsx';
 import Loader from '../components/common/Loader.jsx';
+import StatsControls from '../components/charts/StatsControls.jsx';
 import AvailabilityBreakdown from '../components/dashboard/AvailabilityBreakdown.jsx';
 import MonitorOverview from '../components/dashboard/MonitorOverview.jsx';
 import OverviewStats from '../components/dashboard/OverviewStats.jsx';
@@ -14,42 +12,13 @@ import { selectAuthUser } from '../features/auth/authSelector.js';
 import { useMonitorData } from '../hooks/useMonitorData.js';
 import { formatUtc } from '../lib/dashboardDisplay.js';
 import { getDashboardStats } from '../services/monitorService.js';
-import { dashboardRanges } from '../validations/monitorStats.validation.js';
 
 const PerformanceCharts = lazy(() => import('../components/charts/PerformanceCharts.jsx'));
-
-function OverviewControls({ range, setRange, loading, failure, reload }) {
-  const retryAfter = failure?.retryAfterSeconds ?? 0;
-  const [waiting, setWaiting] = useState(retryAfter > 0);
-  useEffect(() => {
-    if (!retryAfter) return;
-    const timer = setTimeout(() => setWaiting(false), retryAfter * 1000);
-    return () => clearTimeout(timer);
-  }, [retryAfter]);
-
-  return (
-    <>
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="grid gap-1 text-sm font-medium">
-          Time range
-          <select value={range} disabled={waiting} onChange={(event) => setRange(event.target.value)}
-            className="min-h-10 rounded-md border border-control-border bg-surface px-3 text-foreground disabled:text-secondary-foreground">
-            {Object.entries(dashboardRanges).map(([value, { label }]) => <option value={value} key={value}>{label}</option>)}
-          </select>
-        </label>
-        <Button variant="outline" icon={<RefreshCw />} disabled={loading || waiting} onClick={reload}>
-          {failure ? 'Retry' : 'Refresh'}
-        </Button>
-      </div>
-      {failure && <AuthError failure={waiting ? failure : { ...failure, retryAfterSeconds: null }} />}
-    </>
-  );
-}
 
 function Overview({ user }) {
   const [range, setRange] = useState('24h');
   const read = useCallback((signal) => getDashboardStats(user.id, range, signal), [user.id, range]);
-  const { data, failure, loading, reload } = useMonitorData(read);
+  const { data, failure, loading, reload, waiting } = useMonitorData(read, { respectRetryAfter: true });
 
   return (
     <section className="grid min-w-0 gap-5">
@@ -61,7 +30,7 @@ function Overview({ user }) {
         <Link to={monitorsPath}
           className="inline-flex min-h-10 items-center rounded-md border border-control-border px-3 text-sm font-medium hover:bg-control-hover">Open Monitors</Link>
       </header>
-      <OverviewControls key={failure ? 'failed' : 'ready'} {...{ range, setRange, loading, failure, reload }} />
+      <StatsControls {...{ range, setRange, loading, failure, reload, waiting }} />
       {loading && <Loader label="Loading monitoring statistics" />}
       {data && (
         <>

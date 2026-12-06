@@ -8,7 +8,7 @@ export function MonitorStatus({ active }) {
   return <StatusBadge variant={active ? 'success' : 'neutral'}>{active ? 'Active' : 'Paused'}</StatusBadge>;
 }
 
-export function MonitorButtons({ monitor, actions, disabled: blocked }) {
+export function MonitorButtons({ monitor, actions, disabled: blocked, hideDelete = false }) {
   const disabled = blocked || actions.busy || actions.uncertain;
   return (
     <div className="flex flex-wrap gap-2">
@@ -16,9 +16,14 @@ export function MonitorButtons({ monitor, actions, disabled: blocked }) {
       <Button size="sm" variant="outline" disabled={disabled} onClick={() => actions.setActive(monitor)}>
         {monitor.isActive ? 'Pause' : 'Resume'}
       </Button>
-      <Button size="sm" variant="ghost" className="text-danger" disabled={disabled} onClick={() => actions.open('delete', monitor)}>Delete</Button>
+      {!hideDelete && <MonitorDeleteButton monitor={monitor} actions={actions} disabled={disabled} />}
     </div>
   );
+}
+
+export function MonitorDeleteButton({ monitor, actions, disabled }) {
+  return <Button size="sm" variant="ghost" className="text-danger"
+    disabled={disabled || actions.busy || actions.uncertain} onClick={() => actions.open('delete', monitor)}>Delete</Button>;
 }
 
 function ActionFailure({ actions }) {

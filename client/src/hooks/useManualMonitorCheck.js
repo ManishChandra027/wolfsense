@@ -4,7 +4,7 @@ import { getMonitorCheck, runMonitorCheck } from '../services/monitorService.js'
 
 const cooldownSeconds = 60;
 
-export function useManualMonitorCheck(userId, monitorId) {
+export function useManualMonitorCheck(userId, monitorId, onConfirmed) {
   const scope = useRef(null);
   const inFlight = useRef(false);
   const [pending, setPending] = useState(null);
@@ -59,10 +59,12 @@ export function useManualMonitorCheck(userId, monitorId) {
       setFailure(!runningCheck && safe.code === 'MONITOR_CHECK_NOT_FOUND' ? {
         ...safe, message: 'This attempt is still unconfirmed. Check the result again later or start a new check when ready.',
       } : safe);
+      return;
     } finally {
       inFlight.current = false;
       if (!signal.aborted) setPending(null);
     }
+    if (!signal.aborted) onConfirmed();
   }
 
   return {

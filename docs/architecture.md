@@ -299,6 +299,12 @@ The lazy overview route uses the monitor service and `useMonitorData` for one va
 
 Summary cards and monitor rows display backend aggregates directly. The latest availability breakdown spans retained observations, while charts and row metrics use the requested range. The reusable Recharts panels load independently from the Overview route and share a themed tooltip and accessible native disclosure tables. They keep null observations as gaps, distinguish empty series from zero measurements, and format the range, bucket labels and snapshot in UTC. [Overview behavior](../README.md#dashboard-overview)
 
+### Monitor details performance
+
+The detail route keys its local state by account and monitor ID. It loads configuration and individual statistics separately with cancellable reads through the existing monitor session coordinator and browser lock. The statistics schema validates the requested range and monitor identity, the window and chart series, and the allowed combinations of outcome, status, latency, and failure reason. The API provides separate configuration and statistics snapshots. A statistics 404 triggers a configuration refresh. Other statistics failures retain valid configuration controls. A name or activation state mismatch hides the analytics until both snapshots are refreshed. The public contracts cannot establish revision consistency across an external target-only edit.
+
+The shared range control keeps Retry-After as a deadline in the read hook, including while configuration reloads and the control is temporarily unmounted. A confirmed local change refreshes both snapshots and clears the previous manual result. A confirmed manual check or reconciled attempt refreshes statistics alone and retains its separate result. Refreshes initiated by confirmations wait out an active statistics deadline. Analytics reads never execute a check, and the page uses no polling. The Overview and detail routes import the same lazy Recharts panels.
+
 ### Frontend monitor management
 
 The verified dashboard branch lazy-loads the monitor list and details pages. `monitorService.js` uses the shared Axios client, validates response envelopes, and returns normalized errors. The two pages share the native dialog, form, state badges, and action controls. Local hooks isolate saved data and pending actions by account and route. Reads abort when replaced or unmounted, and the coordinator also discards stale session results.

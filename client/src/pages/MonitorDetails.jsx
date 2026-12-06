@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { Activity } from 'lucide-react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -7,31 +7,50 @@ import Button from '../components/common/Button.jsx';
 import Card from '../components/common/Card.jsx';
 import Loader from '../components/common/Loader.jsx';
 import MonitorCheckResult from '../components/monitors/MonitorCheckResult.jsx';
-import { MonitorButtons, MonitorDialogs, MonitorStatus } from '../components/monitors/MonitorControls.jsx';
+import { MonitorButtons, MonitorDeleteButton, MonitorDialogs, MonitorStatus } from '../components/monitors/MonitorControls.jsx';
+import MonitorPerformance from '../components/monitors/MonitorPerformance.jsx';
 import { monitorsPath } from '../config/navigation.js';
 import { selectAuthUser } from '../features/auth/authSelector.js';
 import { useMonitorActions } from '../hooks/useMonitorActions.js';
 import { useManualMonitorCheck } from '../hooks/useManualMonitorCheck.js';
 import { useMonitorData } from '../hooks/useMonitorData.js';
 import { normalizeApiError } from '../lib/apiHandler.js';
-import { intervalLabel, monitorDate } from '../lib/monitorDisplay.js';
-import { getMonitor } from '../services/monitorService.js';
+import { formatUtc } from '../lib/dashboardDisplay.js';
+import { intervalLabel } from '../lib/monitorDisplay.js';
+import { getMonitor, getMonitorStats } from '../services/monitorService.js';
 
 function MonitorDetail({ userId, monitorId }) {
   const navigate = useNavigate();
+  const [range, setRange] = useState('24h');
   const read = useCallback((signal) => getMonitor(userId, monitorId, signal), [userId, monitorId]);
   const { data, failure, loading, reload } = useMonitorData(read);
-  const manual = useManualMonitorCheck(userId, monitorId);
+  const readStats = useCallback(async (signal) => {
+    try {
+      return await getMonitorStats(userId, monitorId, range, signal);
+    } catch (error) {
+      if (!signal.aborted && normalizeApiError(error).code === 'MONITOR_NOT_FOUND') reload();
+      throw error;
+    }
+  }, [userId, monitorId, range, reload]);
+  const stats = useMonitorData(readStats, { respectRetryAfter: true });
+  const manual = useManualMonitorCheck(userId, monitorId, stats.reload);
+  function reloadBoth() {
+    reload();
+    stats.reload();
+  }
   const actions = useMonitorActions(userId, (deleted) => {
     manual.clearResult();
     if (deleted) navigate(monitorsPath, { replace: true });
-    else reload();
+    else reloadBoth();
   }, async (signal) => {
     try { await read(signal); } catch (error) {
       if (normalizeApiError(error).code !== 'MONITOR_NOT_FOUND') throw error;
     }
   });
   const monitor = data?.monitor;
+  const observed = stats.data?.monitor;
+  const mismatch = monitor && observed &&
+    (monitor.id !== observed.id || monitor.name !== observed.name || monitor.isActive !== observed.isActive);
   const checkLabel = manual.uncertainAttempt ? 'Start new check' : 'Check Now';
 
   return (
@@ -40,30 +59,39 @@ function MonitorDetail({ userId, monitorId }) {
       <h1 data-monitor-heading tabIndex={-1} className="text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">{monitor?.name ?? 'Monitor details'}</h1>
       <MonitorDialogs actions={actions} />
       {loading && <Loader label="Loading monitor details" />}
-      {failure && <Card className="grid gap-3"><AuthError failure={failure} /><Button variant="outline" onClick={reload}>Retry loading monitor</Button></Card>}
+      {failure && <Card className="grid gap-3"><AuthError failure={failure} /><Button variant="outline" onClick={reloadBoth}>Retry loading monitor</Button></Card>}
       {monitor && (
-        <Card className="grid min-w-0 gap-5">
-          <div className="flex flex-wrap gap-3">
+        <>
+          <div className="flex flex-wrap gap-2">
             {monitor.isActive && <Button size="sm" icon={<Activity />} loading={manual.pending === 'run'} loadingText="Checking…"
               disabled={!!manual.pending || !!actions.dialog || actions.busy || actions.uncertain || manual.secondsLeft > 0}
               onClick={manual.run}>{manual.secondsLeft > 0 ? 'Check again in ' + manual.secondsLeft + 's' : checkLabel}</Button>}
-            <MonitorButtons monitor={monitor} actions={actions} disabled={!!manual.pending} />
+            <MonitorButtons monitor={monitor} actions={actions} disabled={!!manual.pending} hideDelete />
           </div>
-          <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
-            <div className="min-w-0 sm:col-span-2"><dt className="font-medium">Target URL</dt><dd className="mt-1 wrap-anywhere">{monitor.targetUrl}</dd></div>
-            <div><dt className="font-medium">Check interval</dt><dd className="mt-1">{intervalLabel(monitor.intervalSeconds)}</dd></div>
-            <div><dt className="font-medium">Configuration state</dt><dd className="mt-1"><MonitorStatus active={monitor.isActive} /></dd></div>
-            <div><dt className="font-medium">Created</dt><dd className="mt-1"><time dateTime={monitor.createdAt}>{monitorDate(monitor.createdAt)}</time></dd></div>
-            <div><dt className="font-medium">Last updated</dt><dd className="mt-1"><time dateTime={monitor.updatedAt}>{monitorDate(monitor.updatedAt)}</time></dd></div>
-          </dl>
           {manual.failure && <AuthError failure={manual.failure} />}
           {manual.uncertainAttempt && <Button variant="outline" className="w-fit"
             loading={manual.pending === 'read'} loadingText="Looking up result…"
             disabled={!!manual.pending || !!actions.dialog || actions.busy || actions.uncertain}
             onClick={manual.reconcile}>Check result</Button>}
-        </Card>
+          <MonitorPerformance {...{ stats, range, setRange, mismatch }} reload={mismatch || stats.failure?.code === 'MONITOR_NOT_FOUND' ? reloadBoth : stats.reload} />
+        </>
       )}
       <div aria-live="polite">{manual.check && <MonitorCheckResult check={manual.check} />}</div>
+      {monitor && (
+        <Card className="grid min-w-0 gap-4">
+          <h2 className="text-lg font-semibold">Saved configuration</h2>
+          <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <div className="min-w-0 sm:col-span-2"><dt className="font-medium">Target URL</dt><dd className="mt-1 wrap-anywhere">{monitor.targetUrl}</dd></div>
+            <div><dt className="font-medium">Check interval</dt><dd className="mt-1">{intervalLabel(monitor.intervalSeconds)}</dd></div>
+            <div><dt className="font-medium">Configuration state</dt><dd className="mt-1"><MonitorStatus active={monitor.isActive} /></dd></div>
+            <div><dt className="font-medium">Created</dt><dd className="mt-1"><time dateTime={monitor.createdAt}>{formatUtc(monitor.createdAt)}</time></dd></div>
+            <div><dt className="font-medium">Last updated</dt><dd className="mt-1"><time dateTime={monitor.updatedAt}>{formatUtc(monitor.updatedAt)}</time></dd></div>
+          </dl>
+          <div className="border-t border-border pt-3">
+            <MonitorDeleteButton monitor={monitor} actions={actions} disabled={!!manual.pending} />
+          </div>
+        </Card>
+      )}
     </section>
   );
 }
