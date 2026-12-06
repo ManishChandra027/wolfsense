@@ -55,7 +55,10 @@ const listQueryMessages = {
   isActive: 'Provide true or false',
   query: 'Unexpected query parameters are not allowed',
 };
-const monitorIdSchema = z.uuid();
+const monitorIdSchema = z.uuid().transform((value) => value.toLowerCase());
+export const validateManualCheck = validateBody(z.strictObject({ attemptId: monitorIdSchema }), {
+  attemptId: 'Provide a valid attempt UUID',
+});
 
 function invalidMonitorId() {
   return new ApiError(400, 'Invalid monitor ID', 'VALIDATION_ERROR', [
@@ -81,6 +84,15 @@ export function validateMonitorId(request, _response, next) {
   if (!result.success) throw invalidMonitorId();
 
   request.monitorId = result.data;
+  next();
+}
+
+export function validateCheckAttemptId(request, _response, next) {
+  const result = monitorIdSchema.safeParse(request.params.attemptId);
+  if (!result.success) throw new ApiError(400, 'Invalid check attempt ID', 'VALIDATION_ERROR', [
+    { field: 'attemptId', message: 'Provide a valid UUID' },
+  ]);
+  request.attemptId = result.data;
   next();
 }
 

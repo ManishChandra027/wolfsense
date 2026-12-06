@@ -210,6 +210,7 @@ it('edits only changed fields, uses explicit pause and resume state, and confirm
   await screen.findByRole('button', { name: 'Pause' });
   expect(recorded('patch').slice(1).map(({ data }) => data)).toEqual([{ isActive: false }, { isActive: true }]);
   await user.click(button('Delete'));
+  expect(within(dialog()).getByText(/permanently deletes its saved check history/)).toBeVisible();
   await user.click(button('Cancel'));
   expect(recorded('delete')).toHaveLength(0);
   await user.click(button('Delete'));
@@ -261,4 +262,120 @@ it('rejects unsafe URL syntax and unsupported intervals', () => {
     expect(monitorSchema.safeParse({ ...valid, targetUrl }).success).toBe(false);
   }
   expect(monitorSchema.safeParse({ ...valid, intervalSeconds: 120 }).success).toBe(false);
+});
+
+const checkPath = path + '/' + first.id + '/checks';
+const checkResult = (id, changes) => envelope({ check: {
+  id, monitorId: first.id, source: 'MANUAL', outcome: 'UP', statusCode: 200, responseTimeMs: 12,
+  durationMs: 12, failureCode: null, checkedAt: first.createdAt, isHistorical: false, ...changes,
+} });
+
+it('starts one check on demand, disables conflicting actions, and displays confirmed data', async () => {
+  const pending = Promise.withResolvers();
+  handle = (config) => config.method === 'post' ? pending.promise : envelope({ monitor: first });
+  open(route + '/' + first.id);
+  const run = await screen.findByRole('button', { name: 'Check Now' });
+  expect(recorded('post')).toHaveLength(0);
+  fireEvent.click(run);
+  fireEvent.click(run);
+  await waitFor(() => expect(recorded('post')).toHaveLength(1));
+  expect(button('Checking…')).toBeDisabled();
+  for (const action of ['Edit', 'Pause', 'Delete']) expect(button(action)).toBeDisabled();
+  const [{ data, url, csrf }] = recorded('post');
+  expect({ data, url, csrf }).toEqual({ data: { attemptId: expect.any(String) }, url: checkPath, csrf: '1' });
+  pending.resolve(checkResult(data.attemptId));
+  expect(await screen.findByText('UP')).toBeVisible();
+  expect(screen.getByText('200')).toBeVisible();
+  expect(screen.getAllByText('12 ms')).toHaveLength(2);
+  expect(button(/Check again in 60s/)).toBeDisabled();
+  expect(button('Edit')).toBeEnabled();
+});
+
+it('does not offer Check Now for a paused monitor', async () => {
+  handle = () => envelope({ monitor: second });
+  open(route + '/' + second.id);
+  expect(await screen.findByText('Paused')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Check Now' })).not.toBeInTheDocument();
+  expect(button('Resume')).toBeEnabled();
+  expect(recorded('post')).toHaveLength(0);
+});
+
+it.each([
+  ['DOWN', { statusCode: 500, failureCode: 'HTTP_STATUS_ERROR' }, /unsuccessful HTTP status/],
+  ['UNKNOWN', { statusCode: null, responseTimeMs: null, failureCode: 'DNS_UNAVAILABLE' }, /DNS was temporarily unavailable/],
+])('renders a stored %s separately from configuration state', async (outcome, changes, reason) => {
+  handle = (config, data) => config.method === 'post'
+    ? checkResult(data.attemptId, { outcome, ...changes }) : envelope({ monitor: first });
+  open(route + '/' + first.id);
+  await user.click(await screen.findByRole('button', { name: 'Check Now' }));
+  expect(await screen.findByText(outcome)).toBeVisible();
+  expect(screen.getByText(reason)).toBeVisible();
+  expect(screen.getByText('Active')).toBeVisible();
+});
+
+it.each([
+  ['MONITOR_EXECUTION_DISABLED', 'Manual monitor checks are unavailable.'],
+  ['MONITOR_CHECK_BUSY', 'Manual check capacity is busy. Try again shortly.'],
+])('shows %s with an explicit submission still available', async (code, message) => {
+  handle = (config) => config.method === 'post' ? reject(config, 503, code, message) : envelope({ monitor: first });
+  open(route + '/' + first.id);
+  await user.click(await screen.findByRole('button', { name: 'Check Now' }));
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(button('Check Now')).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Check result' })).not.toBeInTheDocument();
+});
+
+it('counts down server cooldown using a deadline', async () => {
+  handle = (config) => config.method === 'post'
+    ? reject(config, 429, 'MONITOR_CHECK_COOLDOWN', 'Wait before checking.', { 'retry-after': '17' })
+    : envelope({ monitor: first });
+  open(route + '/' + first.id);
+  await user.click(await screen.findByRole('button', { name: 'Check Now' }));
+  expect(await screen.findByRole('button', { name: 'Check again in 17s' })).toBeDisabled();
+  const now = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 18_000);
+  try {
+    expect(await screen.findByRole('button', { name: 'Check Now' })).toBeEnabled();
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('reconciles a lost response with its original UUID and labels a historical result', async () => {
+  let exists = false;
+  handle = (config) => {
+    if (config.method === 'post') throw new AxiosError('Private timeout', 'ECONNABORTED', config);
+    if (config.url.startsWith(checkPath + '/')) {
+      if (!exists) return reject(config, 404, 'MONITOR_CHECK_NOT_FOUND', 'Monitor check not found.');
+      return checkResult(config.url.split('/').at(-1), { isHistorical: true });
+    }
+    return envelope({ monitor: first });
+  };
+  open(route + '/' + first.id);
+  await user.click(await screen.findByRole('button', { name: 'Check Now' }));
+  expect(await screen.findByText(/The check may have completed/)).toBeVisible();
+  await user.click(button('Check result'));
+  expect(await screen.findByText(/This attempt is still unconfirmed/)).toBeVisible();
+  exists = true;
+  await user.click(button('Check result'));
+  expect(await screen.findByText(/previous target revision/)).toBeVisible();
+  const [{ data }] = recorded('post');
+  expect(recorded('post')).toHaveLength(1);
+  expect(recorded('get').filter(({ url }) => url.startsWith(checkPath + '/')).map(({ url }) => url))
+    .toEqual([checkPath + '/' + data.attemptId, checkPath + '/' + data.attemptId]);
+});
+
+it('discards a pending check response when the account changes', async () => {
+  const pending = Promise.withResolvers();
+  handle = (config) => config.method === 'post' ? pending.promise : envelope({ monitor: first });
+  open(route + '/' + first.id);
+  await user.click(await screen.findByRole('button', { name: 'Check Now' }));
+  await waitFor(() => expect(recorded('post')).toHaveLength(1));
+  cookieUser = other;
+  await act(async () => {
+    store.dispatch(sessionAuthenticated(other));
+    pending.resolve(checkResult(recorded('post')[0].data.attemptId));
+  });
+  expect(await screen.findByRole('button', { name: 'Check Now' })).toBeEnabled();
+  expect(screen.queryByText('UP')).not.toBeInTheDocument();
+  expect(recorded('post')).toHaveLength(1);
 });

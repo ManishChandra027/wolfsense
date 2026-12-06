@@ -8,8 +8,8 @@ export function MonitorStatus({ active }) {
   return <StatusBadge variant={active ? 'success' : 'neutral'}>{active ? 'Active' : 'Paused'}</StatusBadge>;
 }
 
-export function MonitorButtons({ monitor, actions }) {
-  const disabled = actions.busy || actions.uncertain;
+export function MonitorButtons({ monitor, actions, disabled: blocked }) {
+  const disabled = blocked || actions.busy || actions.uncertain;
   return (
     <div className="flex flex-wrap gap-2">
       <Button size="sm" variant="outline" disabled={disabled} onClick={() => actions.open('edit', monitor)}>Edit</Button>
@@ -44,6 +44,7 @@ export function MonitorDialogs({ actions }) {
         {kind === 'delete' ? (
           <>
             <p className="wrap-anywhere">Permanently delete <strong>{monitor.name}</strong>?</p>
+            <p className="text-secondary-foreground">This also permanently deletes its saved check history.</p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" disabled={busy} onClick={actions.close}>Cancel</Button>
               <Button variant="danger" disabled={uncertain} loading={busy} loadingText="Deleting…" onClick={actions.remove}>Delete permanently</Button>

@@ -1,14 +1,17 @@
 import { useCallback } from 'react';
+import { Activity } from 'lucide-react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AuthError } from '../components/auth/AuthFormShell.jsx';
 import Button from '../components/common/Button.jsx';
 import Card from '../components/common/Card.jsx';
 import Loader from '../components/common/Loader.jsx';
+import MonitorCheckResult from '../components/monitors/MonitorCheckResult.jsx';
 import { MonitorButtons, MonitorDialogs, MonitorStatus } from '../components/monitors/MonitorControls.jsx';
 import { monitorsPath } from '../config/navigation.js';
 import { selectAuthUser } from '../features/auth/authSelector.js';
 import { useMonitorActions } from '../hooks/useMonitorActions.js';
+import { useManualMonitorCheck } from '../hooks/useManualMonitorCheck.js';
 import { useMonitorData } from '../hooks/useMonitorData.js';
 import { normalizeApiError } from '../lib/apiHandler.js';
 import { intervalLabel, monitorDate } from '../lib/monitorDisplay.js';
@@ -18,7 +21,9 @@ function MonitorDetail({ userId, monitorId }) {
   const navigate = useNavigate();
   const read = useCallback((signal) => getMonitor(userId, monitorId, signal), [userId, monitorId]);
   const { data, failure, loading, reload } = useMonitorData(read);
+  const manual = useManualMonitorCheck(userId, monitorId);
   const actions = useMonitorActions(userId, (deleted) => {
+    manual.clearResult();
     if (deleted) navigate(monitorsPath, { replace: true });
     else reload();
   }, async (signal) => {
@@ -27,6 +32,7 @@ function MonitorDetail({ userId, monitorId }) {
     }
   });
   const monitor = data?.monitor;
+  const checkLabel = manual.uncertainAttempt ? 'Start new check' : 'Check Now';
 
   return (
     <section className="grid min-w-0 gap-5">
@@ -37,7 +43,12 @@ function MonitorDetail({ userId, monitorId }) {
       {failure && <Card className="grid gap-3"><AuthError failure={failure} /><Button variant="outline" onClick={reload}>Retry loading monitor</Button></Card>}
       {monitor && (
         <Card className="grid min-w-0 gap-5">
-          <MonitorButtons monitor={monitor} actions={actions} />
+          <div className="flex flex-wrap gap-3">
+            {monitor.isActive && <Button size="sm" icon={<Activity />} loading={manual.pending === 'run'} loadingText="Checking…"
+              disabled={!!manual.pending || !!actions.dialog || actions.busy || actions.uncertain || manual.secondsLeft > 0}
+              onClick={manual.run}>{manual.secondsLeft > 0 ? 'Check again in ' + manual.secondsLeft + 's' : checkLabel}</Button>}
+            <MonitorButtons monitor={monitor} actions={actions} disabled={!!manual.pending} />
+          </div>
           <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
             <div className="min-w-0 sm:col-span-2"><dt className="font-medium">Target URL</dt><dd className="mt-1 wrap-anywhere">{monitor.targetUrl}</dd></div>
             <div><dt className="font-medium">Check interval</dt><dd className="mt-1">{intervalLabel(monitor.intervalSeconds)}</dd></div>
@@ -45,9 +56,14 @@ function MonitorDetail({ userId, monitorId }) {
             <div><dt className="font-medium">Created</dt><dd className="mt-1"><time dateTime={monitor.createdAt}>{monitorDate(monitor.createdAt)}</time></dd></div>
             <div><dt className="font-medium">Last updated</dt><dd className="mt-1"><time dateTime={monitor.updatedAt}>{monitorDate(monitor.updatedAt)}</time></dd></div>
           </dl>
-          <p className="border-t border-border pt-4 text-secondary-foreground">Availability history will appear when the health-check engine records results.</p>
+          {manual.failure && <AuthError failure={manual.failure} />}
+          {manual.uncertainAttempt && <Button variant="outline" className="w-fit"
+            loading={manual.pending === 'read'} loadingText="Looking up result…"
+            disabled={!!manual.pending || !!actions.dialog || actions.busy || actions.uncertain}
+            onClick={manual.reconcile}>Check result</Button>}
         </Card>
       )}
+      <div aria-live="polite">{manual.check && <MonitorCheckResult check={manual.check} />}</div>
     </section>
   );
 }

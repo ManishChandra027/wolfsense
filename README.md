@@ -698,11 +698,30 @@ The eighth migration adds an internal target revision to monitors and creates `p
 
 A future caller can read an owner-scoped snapshot, generate one attempt UUID, execute a check outside any transaction, and pass the structured result to `recordMonitorCheck(snapshot, result, source, attemptId)`. During persistence, the service locks the current monitor, confirms the owner, target revision, URL, and active state, and stores the observation in that transaction. Canonical URL changes increment the revision. Name, interval, and pause or resume edits preserve it. History retains each observation's revision and exact PostgreSQL check-start timestamp.
 
-Completed `UP`, `DOWN`, and eligible `UNKNOWN` observations can be stored. Busy and cancelled work is skipped. A duplicate attempt UUID is discarded without overwriting an observation. A database failure or ambiguous commit requires reconciliation of the original attempt before taking any further action. The engine and storage are internal building blocks for Task 22.
+Completed `UP`, `DOWN`, and eligible `UNKNOWN` observations can be stored. Busy and cancelled work is skipped. A duplicate attempt UUID cannot overwrite an observation. Manual execution uses this storage through the authenticated API below.
 
 Run `node tests/monitor-check.live.js` from `server/` against a fresh, empty disposable PostgreSQL database named `wolfsense_monitor_check_test` on `127.0.0.1`. Set `NODE_ENV=test`, its `DATABASE_URL`, and `WOLFSENSE_MONITOR_CHECK_TEST_PORT` to its port. The suite checks database identity and emptiness before applying migrations and creates and deletes test data. [Schema, concurrency, indexes, and retention plan](docs/architecture.md#monitor-check-result-storage)
 
 Task 21 passed 440 backend tests and 100 frontend tests on Node.js 24. A dedicated run also passed all 34 existing engine and controlled transport cases. Eight live suites on disposable PostgreSQL 18.7 verified migrations, revisions under contention, duplicates, cascades, and rollback and reapplication. The read-only development ledger shows two applied and six pending migrations.
+
+## Manual health checks
+
+Verified owners can run **Check Now** from an active monitor's details page when `MONITOR_EXECUTION_ENABLED=true`. The setting accepts the exact strings `true` and `false` and defaults to disabled in every environment. Configuration CRUD and stored-attempt reads stay available while execution is disabled. Use an explicitly enabled disposable environment for testing. Before enabling production execution, isolate egress, block internal and cloud metadata services and WolfSense-owned destinations, configure trusted DNS and traffic limits, and review the destination policy.
+
+| Request | Successful response |
+| --- | --- |
+| `POST /api/v1/monitors/:monitorId/checks` with `{"attemptId":"f0cc9092-98c3-4c51-ae45-82a7bdcf4267"}` | HTTP 201 after commit. An existing matching manual attempt returns HTTP 200. |
+| `GET /api/v1/monitors/:monitorId/checks/:attemptId` | HTTP 200 for a matching stored attempt. |
+
+Use a fresh UUID generated before dispatch. Both routes require an active session, verified email, and ownership. The POST also requires `X-CSRF-Protection: 1` and the existing trusted-origin policy. Its JSON body accepts only `attemptId`. The server uses the saved target and returns `data.check` with the attempt ID, monitor ID, source, outcome, HTTP status, response time, duration, failure code, check timestamp, and `isHistorical`. A target's HTTP 500 can be a successfully stored `DOWN` observation. Check responses use `Cache-Control: no-store`.
+
+A completed execution starts a 60-second monitor cooldown. A cooldown response is HTTP 429 with `MONITOR_CHECK_COOLDOWN` and `Retry-After`. There is one in-flight check per monitor and account and a maximum of five per process. Manual requests also have independent limits of 30 per minute process-wide and 20 per direct socket peer and 10 per verified account per 15 minutes.
+
+If the POST times out or reports a persistence failure, use **Check result** to look up the original attempt UUID. HTTP 404 means the outcome is still unconfirmed. The UI keeps the ID in memory for the current interaction and issues the POST only on a deliberate action. The stable UUID protects saved rows from duplication, and in-flight coordination is process-local. [Execution, errors, cancellation, and reconciliation](docs/architecture.md#manual-health-check-execution)
+
+For live verification, apply all eight migrations to a fresh disposable `wolfsense_manual_check_test` database on `127.0.0.1`. From `server/`, run `node tests/manual-check.live.js` with `NODE_ENV=test`, its `DATABASE_URL`, its port in `WOLFSENSE_MANUAL_CHECK_TEST_PORT`, a test signing secret, and `MONITOR_EXECUTION_ENABLED=true`. The script uses a deterministic engine fixture. Optional `WOLFSENSE_BROWSER_MODULE` and `WOLFSENSE_BROWSER_EXECUTABLE` paths enable the Vite and Chromium scenarios.
+
+Task 22 passed 462 backend tests, 109 frontend tests without retries, the clean client install, ESLint, and the production build on Node.js 24. The dedicated HTTP and TLS regression run passed 34 tests. Nine live suites passed with disposable PostgreSQL 18.7, including manual execution and reconciliation through Express, and the Vite and Chromium scenarios passed at 1,440 px and 390 px. The read-only development migration ledger shows two applied and six pending.
 
 ## Documentation
 

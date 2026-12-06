@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import { create, get, list, remove, update } from '../controllers/monitor.controller.js';
+import { checkNow, create, get, getCheck, list, remove, update } from '../controllers/monitor.controller.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
 import { requireCsrfProtection } from '../middleware/csrf.middleware.js';
-import { monitorCreationLimits, monitorMutationLimits, monitorReadLimits } from '../middleware/monitor-rate-limit.middleware.js';
+import { manualCheckLimits, monitorCreationLimits, monitorMutationLimits, monitorReadLimits } from '../middleware/monitor-rate-limit.middleware.js';
 import { requireVerifiedUser } from '../middleware/requireVerifiedUser.middleware.js';
 import {
-  handleMonitorIdDecodingError, validateCreateMonitor, validateDeleteMonitor, validateListMonitors,
+  handleMonitorIdDecodingError, validateCheckAttemptId, validateCreateMonitor, validateDeleteMonitor, validateListMonitors, validateManualCheck,
   validateMonitorId, validateUpdateMonitor,
 } from '../validations/monitor.validation.js';
 
@@ -21,6 +21,11 @@ const readAccess = [
 
 router.get('/monitors', readAccess, validateListMonitors, list);
 router.get('/monitors/:monitorId', readAccess, validateMonitorId, get);
+router.get('/monitors/:monitorId/checks/:attemptId', readAccess, validateMonitorId, validateCheckAttemptId, getCheck);
+router.post('/monitors/:monitorId/checks',
+  requireCsrfProtection, manualCheckLimits.process, manualCheckLimits.ip,
+  requireAuth, requireVerifiedUser, manualCheckLimits.account,
+  validateMonitorId, validateManualCheck, checkNow);
 
 const mutationAccess = [
   requireCsrfProtection,

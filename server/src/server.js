@@ -2,6 +2,7 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import app from './app.js';
 import { closeDatabasePool, verifyDatabaseConnection } from './db/index.js';
+import { stopManualChecks } from './services/manual-check.service.js';
 
 const shutdownTimeoutMs = 10_000;
 let server;
@@ -10,6 +11,7 @@ let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  const manualChecks = stopManualChecks();
 
   const timeout = setTimeout(() => {
     logger.fatal({ event: 'shutdown_timeout', timeoutMs: shutdownTimeoutMs }, 'WolfSense shutdown timed out');
@@ -28,6 +30,7 @@ async function shutdown() {
   }
 
   try {
+    await manualChecks;
     await closeDatabasePool();
   } catch {
     logger.error({ event: 'shutdown_failed', resource: 'database' }, 'Could not close the PostgreSQL connection pool');

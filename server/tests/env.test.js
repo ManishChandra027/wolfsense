@@ -21,6 +21,7 @@ beforeEach(() => {
   vi.stubEnv('LOG_LEVEL', undefined);
   vi.stubEnv('ACCESS_TOKEN_SECRET', testSecret);
   vi.stubEnv('AUTH_TRUSTED_ORIGINS', undefined);
+  vi.stubEnv('MONITOR_EXECUTION_ENABLED', undefined);
   for (const key of Object.keys(exampleMail)) vi.stubEnv(key, undefined);
 });
 
@@ -89,6 +90,20 @@ it('reads exact explicitly configured origins in production', async () => {
   expect(env.AUTH_TRUSTED_ORIGINS).toEqual(['https://app.example.test', 'https://api.example.test']);
   expect(env.SMTP_SECURE).toBe(false);
   expect(env.SMTP_PORT).toBe(587);
+  expect(env.MONITOR_EXECUTION_ENABLED).toBe(false);
+});
+
+it.each([['true', true], ['false', false], [undefined, false]])('validates the monitor execution gate %s', async (value, enabled) => {
+  vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wolfsense');
+  vi.stubEnv('MONITOR_EXECUTION_ENABLED', value);
+  const { env } = await import('../src/config/env.js');
+  expect(env.MONITOR_EXECUTION_ENABLED).toBe(enabled);
+});
+
+it('rejects ambiguous monitor execution settings', async () => {
+  vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wolfsense');
+  vi.stubEnv('MONITOR_EXECUTION_ENABLED', 'TRUE');
+  await expect(import('../src/config/env.js')).rejects.toThrow('Check MONITOR_EXECUTION_ENABLED.');
 });
 
 it('requires all mail settings in production', async () => {

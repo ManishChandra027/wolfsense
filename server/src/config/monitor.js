@@ -15,6 +15,7 @@ export const monitorPolicy = {
     maxConcurrent: 10,
   },
   pagination: { defaultLimit: 10, maxLimit: 20 },
+  manualCheck: { cooldownMs: 60_000, maxConcurrent: 5, maxCooldownEntries: 120 },
 };
 
 export const monitorCheckFailures = {

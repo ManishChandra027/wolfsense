@@ -20,3 +20,10 @@ export const monitorMutationLimits = createAuthRateLimits({
   accountLimit: 40,
   action: 'monitor mutation',
 });
+
+export const manualCheckLimits = createAuthRateLimits({
+  processLimit: 30,
+  ipLimit: 20,
+  accountLimit: 10,
+  action: 'manual monitor check',
+});

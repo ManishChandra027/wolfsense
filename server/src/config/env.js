@@ -15,6 +15,7 @@ function isHttpOrigin(value) {
 
 const envSchema = baseEnvSchema.extend({
   ACCESS_TOKEN_SECRET: secretSchema,
+  MONITOR_EXECUTION_ENABLED: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   AUTH_TRUSTED_ORIGINS: z.string()
     .transform((value) => value.split(',').map((origin) => origin.trim()))
     .pipe(z.array(z.string().refine(isHttpOrigin)).min(1))
