@@ -86,7 +86,9 @@ The one root Sonner toaster uses the resolved theme and appears at the bottom ri
 - **V1** — Overview, Monitors, Analytics, Settings
 - **Future modules** — Incidents, Alerts, Status Pages, Deployments, Infrastructure, Logs, Integrations, AI Assistant
 
-Group navigation under Workspace, Platform, and Preferences. Use the same WolfSense brand in all layouts. Show the current item with the semantic success surface and expose `aria-current="page"`. Label unfinished destinations as Planned and route them to the shared Coming Soon card. Overview displays the confirmed name and a link to Monitors.
+Group navigation under Workspace, Platform, and Preferences. Use the same WolfSense brand in all layouts. Show the current item with the semantic success surface and expose `aria-current="page"`. Label unfinished destinations as Planned and route them to the shared Coming Soon card. Overview displays the confirmed name, live statistics, and links to Monitors.
+
+Use semantic primary and accent tokens for chart strokes, border and secondary text tokens for axes, and a fixed 0–100% scale for uptime. Keep chart markers visible for isolated observations, preserve gaps for missing observations, and offer a keyboard-discoverable table for the plotted values. Show observed availability and paused configuration as distinct text labels.
 
 At 1024px and above, use a 248px sidebar, a 64px collapsed rail with accessible link labels, and a 64px header. The sidebar scrolls independently. Give dashboard content 16px inline padding at phone widths and 24px from 640px. Below 1024px, use a labeled modal navigation drawer. The close button receives initial focus, background interactions are blocked, and dismissal restores focus to the opener. On smaller headers, the theme radios use icons and keep their accessible labels. The account disclosure shows the full name and email with wrapping.
 

@@ -762,6 +762,20 @@ For live verification, explicitly apply all nine migrations to a fresh disposabl
 
 On disposable PostgreSQL 18.7, six local `EXPLAIN ANALYZE` runs per 30-day query measured 141.2–187.3 ms for 201,600 observations across 20 owned monitors, and 5.2–10.1 ms for one monitor with 10,080 observations. The fixture also held 20,160 bulk observations for another owner. These times measure PostgreSQL execution. The statistics suite and ten live regression suites passed, along with 500 backend, 109 frontend, and 34 dedicated engine and controlled HTTP/TLS tests on Node.js 24.
 
+## Dashboard overview
+
+The verified `/dashboard` route reads `GET /api/v1/monitors/stats` once per range change or manual refresh. Choose the last 24 hours, 7 days, or 30 days. The existing account Web Lock protects dispatch and the UI clears obsolete results on range or account changes. Refresh waits for the current read, and a rate-limit response disables requests until its advertised retry period ends.
+
+Overview shows real monitor totals, sample-based uptime, average HTTP latency, and check counts. The availability bar reports each active monitor's latest retained observation independently of the selected range, with paused monitors counted separately. Monitor links open the existing details pages. The snapshot timestamp comes from the API.
+
+Recharts renders separate response-time and uptime lines from the real UTC buckets. The charts preserve zero measurements and missing values, mark isolated observations, and leave gaps disconnected. Each chart has a keyboard-operable data table. The Overview route and the chart code both load on demand. The dedicated Analytics navigation entry remains planned.
+
+Task 25 used Recharts 3.11.3 and its React-matched `react-is` 19.3.1 peer. The production entry changed from 415.33 kB to 420.82 kB, or 134.93 kB to 137.05 kB gzipped. The Overview route changed from 1.33 kB to 9.09 kB, or 0.66 kB to 3.12 kB gzipped. The separate chart chunk is 386.93 kB, or 107.28 kB gzipped.
+
+The clean client install, lint, and build passed. The final runs passed 118 frontend tests and 500 backend tests. The real browser run passed through Vite and Express with disposable PostgreSQL at widths of 1440, 1024, 768, and 375 pixels, including light and dark layouts. The read-only development ledger showed two applied and seven pending migrations.
+
+To verify in Chromium, migrate a fresh disposable `wolfsense_overview_test` database on `127.0.0.1`, then run `node client/tests/dashboard.live.js` from the repository root. Set `NODE_ENV=test`, `DATABASE_URL`, `WOLFSENSE_OVERVIEW_TEST_PORT`, a test signing secret, and both execution flags to false. Set `WOLFSENSE_BROWSER_MODULE` to the absolute Playwright module path and `WOLFSENSE_BROWSER_EXECUTABLE` to the installed Chromium executable. Set `WOLFSENSE_OVERVIEW_SCREENSHOTS` to an optional output directory. The test starts Vite, Express, and the browser locally using synthetic database observations.
+
 ## Documentation
 
 - [Roadmap](docs/roadmap.md)

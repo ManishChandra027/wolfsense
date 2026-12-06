@@ -3,6 +3,7 @@ import { runForMonitorAccount } from '../features/auth/sessionCoordinator.js';
 import { api } from '../lib/axios.js';
 import { normalizeApiError, PublicApiError } from '../lib/apiHandler.js';
 import { monitorFailureLabels } from '../lib/monitorDisplay.js';
+import { dashboardStatsFor } from '../validations/monitorStats.validation.js';
 
 const monitorId = z.uuid();
 const monitor = z.object({
@@ -68,6 +69,8 @@ async function request(userId, config, schema, signal, manualCheck = false) {
 
 export const listMonitors = (userId, params, signal) =>
   request(userId, { method: 'get', url: path, params }, page, signal);
+export const getDashboardStats = (userId, range, signal) =>
+  request(userId, { method: 'get', url: path + '/stats', params: { range } }, dashboardStatsFor(range), signal);
 export const getMonitor = async (userId, id, signal) =>
   request(userId, { method: 'get', url: detailPath(id) }, detail, signal);
 export const createMonitor = (userId, data, signal) => request(userId, { method: 'post', url: path, data }, detail, signal);

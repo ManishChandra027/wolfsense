@@ -293,6 +293,12 @@ The dashboard index renders Overview. Child routes come from the planned entries
 
 The route modules use `React.lazy`. Suspense boundaries sit around the auth and dashboard outlets so the shell, store, and theme remain available during child-page transitions. The shared Loader announces a pending page module. Public Home and the small Not Found component load with the entry. [React route component loading](https://react.dev/reference/react/lazy)
 
+### Dashboard overview
+
+The lazy overview route uses the monitor service and `useMonitorData` for one validated statistics response per range or refresh. Authentication stays in the existing session coordinator. The account key discards the previous overview state on identity changes, and request cleanup aborts obsolete reads. Only local React state holds the range and response. A rate-limit failure disables the range and retry controls for the supplied wait.
+
+Summary cards and monitor rows display backend aggregates directly. The latest availability breakdown spans retained observations, while charts and row metrics use the requested range. The reusable Recharts panels load independently from the Overview route and share a themed tooltip and accessible native disclosure tables. They keep null observations as gaps, distinguish empty series from zero measurements, and format the range, bucket labels and snapshot in UTC. [Overview behavior](../README.md#dashboard-overview)
+
 ### Frontend monitor management
 
 The verified dashboard branch lazy-loads the monitor list and details pages. `monitorService.js` uses the shared Axios client, validates response envelopes, and returns normalized errors. The two pages share the native dialog, form, state badges, and action controls. Local hooks isolate saved data and pending actions by account and route. Reads abort when replaced or unmounted, and the coordinator also discards stale session results.
