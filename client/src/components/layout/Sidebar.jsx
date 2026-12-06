@@ -11,12 +11,12 @@ export function SidebarNavigation({ id, collapsed = false, onNavigate }) {
         <section key={label} aria-label={label}>
           {!collapsed && <h2 className="mb-1 px-3 text-xs font-medium text-muted-foreground">{label}</h2>}
           <ul className="space-y-1">
-            {items.map(({ path, label: name, Icon, status }) => {
+            {items.map(({ path, label: name, Icon, status, matchChildren }) => {
               const planned = status === 'planned';
               const linkName = planned ? `${name}, planned` : name;
               return (
                 <li key={path}>
-                  <NavLink to={path} end onClick={onNavigate} aria-label={linkName}
+                  <NavLink to={path} end={!matchChildren} onClick={onNavigate} aria-label={linkName}
                     title={collapsed ? linkName : undefined}
                     className={({ isActive }) =>
                       `flex min-h-10 items-center rounded-md ${collapsed ? 'justify-center px-1' : 'gap-2.5 px-3'} ${isActive ? 'bg-success-surface font-semibold text-success-foreground' : 'text-secondary-foreground hover:bg-control-hover hover:text-foreground'}`

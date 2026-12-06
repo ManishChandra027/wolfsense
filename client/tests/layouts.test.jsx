@@ -102,12 +102,12 @@ it.each([
   expect(screen.getAllByRole('link', { name: 'WolfSense home' })).toHaveLength(1);
 });
 
-it('navigates to a planned module and marks only the exact active route', async () => {
+it('navigates to Monitors and marks only the active dashboard section', async () => {
   const { user } = renderDashboard();
   expect(await heading('Overview')).toBeVisible();
   const navigation = dashboardNav();
   const overview = within(navigation).getByRole('link', { name: 'Overview' });
-  const monitors = within(navigation).getByRole('link', { name: 'Monitors, planned' });
+  const monitors = within(navigation).getByRole('link', { name: 'Monitors' });
   expect(overview).toHaveAttribute('aria-current', 'page');
   expect(screen.getByText('Welcome, Layout Test User.')).toBeVisible();
 
@@ -115,7 +115,7 @@ it('navigates to a planned module and marks only the exact active route', async 
   expect(await heading('Monitors')).toBeVisible();
   expect(overview).not.toHaveAttribute('aria-current');
   expect(monitors).toHaveAttribute('aria-current', 'page');
-  await user.click(screen.getByRole('link', { name: 'Back to Overview' }));
+  await user.click(overview);
   expect(await heading('Overview')).toBeVisible();
   expect(dashboardNav()).toBe(navigation);
 });

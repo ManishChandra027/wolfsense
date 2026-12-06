@@ -14,8 +14,7 @@ export const navigationGroups = [
     items: [
       { path: dashboardPath, label: 'Overview', Icon: LayoutDashboard, status: 'available' },
       {
-        path: monitorsPath, label: 'Monitors', Icon: HeartPulse, status: 'planned', version: 'V1',
-        description: 'Add endpoints to monitor and manage their availability checks.',
+        path: monitorsPath, label: 'Monitors', Icon: HeartPulse, status: 'available', matchChildren: true,
       },
       {
         path: '/dashboard/analytics', label: 'Analytics', Icon: ChartNoAxesCombined, status: 'planned', version: 'V1',
@@ -75,5 +74,6 @@ export const dashboardItems = navigationGroups.flatMap(({ items }) => items);
 export const plannedModules = dashboardItems.filter(({ status }) => status === 'planned');
 
 export function getDashboardPageTitle(pathname) {
+  if (matchPath(`${monitorsPath}/:monitorId`, pathname)) return 'Monitor details';
   return dashboardItems.find(({ path }) => matchPath(path, pathname))?.label ?? 'Page not found';
 }

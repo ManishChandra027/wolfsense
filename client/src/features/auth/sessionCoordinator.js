@@ -215,18 +215,46 @@ function isCurrent(snapshot) {
       currentUser()?.id !== snapshot.userId) throw stale();
 }
 
-async function confirmAccount(snapshot, allowRefresh) {
+async function confirmAccount(snapshot, allowRefresh, preserveOnTransient = false) {
   isCurrent(snapshot);
   let user;
   try {
     user = await readOrRefresh(allowRefresh, () => isCurrent(snapshot));
   } catch (error) {
-    if (snapshot.generation === generation) applyFailure(error);
+    if (snapshot.generation === generation && (!preserveOnTransient || isRejection(normalizeApiError(error)))) {
+      applyFailure(error);
+    }
     throw error;
   }
   isCurrent(snapshot);
   store.dispatch(sessionAuthenticated(user));
   isCurrent(snapshot);
+}
+
+export function runForMonitorAccount(userId, work, signal) {
+  const snapshot = capture();
+  if (!snapshot || snapshot.userId !== userId) return Promise.reject(stale());
+  if (!locks()?.request) {
+    return Promise.reject(failure('SESSION_LOCK_UNAVAILABLE', 'Monitor management requires a browser with Web Locks.'));
+  }
+  return withSessionLock(async () => {
+    if (signal?.aborted) throw stale();
+    await confirmAccount(snapshot, true, true);
+    if (signal?.aborted) throw stale();
+    try {
+      const result = await work();
+      isCurrent(snapshot);
+      return result;
+    } catch (error) {
+      isCurrent(snapshot);
+      if (canRecover(normalizeApiError(error))) {
+        await confirmAccount(snapshot, true, true);
+        throw failure('SESSION_RESTORED', 'Session restored. Submit your action again if needed.');
+      }
+      if (isRejection(normalizeApiError(error))) applyFailure(error);
+      throw error;
+    }
+  });
 }
 
 export function requestEmailCode() {

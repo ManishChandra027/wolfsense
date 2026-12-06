@@ -1,6 +1,6 @@
 import { lazy } from 'react';
 import { Route, Routes } from 'react-router-dom';
-import { dashboardPath, plannedModules } from '../config/navigation.js';
+import { dashboardPath, monitorsPath, plannedModules } from '../config/navigation.js';
 import AuthLayout from '../layouts/AuthLayout.jsx';
 import DashboardLayout from '../layouts/DashboardLayout.jsx';
 import MainLayout from '../layouts/MainLayout.jsx';
@@ -16,6 +16,8 @@ const VerifyResetOtp = lazy(() => import('../pages/VerifyResetOtp.jsx'));
 const ResetPassword = lazy(() => import('../pages/ResetPassword.jsx'));
 const Dashboard = lazy(() => import('../pages/Dashboard.jsx'));
 const ComingSoon = lazy(() => import('../pages/ComingSoon.jsx'));
+const Monitors = lazy(() => import('../pages/Monitors.jsx'));
+const MonitorDetails = lazy(() => import('../pages/MonitorDetails.jsx'));
 
 export default function AppRouter() {
   return (
@@ -39,6 +41,8 @@ export default function AppRouter() {
       <Route element={<AuthGuard access="verified" />}>
         <Route path={dashboardPath} element={<DashboardLayout />}>
           <Route index element={<Dashboard />} />
+          <Route path={monitorsPath} element={<Monitors />} />
+          <Route path={`${monitorsPath}/:monitorId`} element={<MonitorDetails />} />
           {plannedModules.map((module) => (
             <Route key={module.path} path={module.path} element={<ComingSoon module={module} />} />
           ))}

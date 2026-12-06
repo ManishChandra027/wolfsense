@@ -123,7 +123,7 @@ Task 13 added 33 client tests for the auth screens, route guards, public state, 
 
 `MainLayout` gives Home and the public fallback a shared header and account links based on the confirmed session. `AuthLayout` supplies the brand, theme switcher, and form width for authentication and session status screens. The existing verified-account guard wraps `DashboardLayout` and its index, module, and wildcard routes.
 
-Overview links to Monitors. Monitors, Analytics, Settings, and the future Platform modules use one Coming Soon page with their status and descriptions from `client/src/config/navigation.js`. The workspace uses a 248px sidebar at widths of 1024px and above. Collapse reduces it to a 64px icon rail. At narrower widths, the same navigation opens in a modal drawer. Escape, the close button, and following a link dismiss it and restore focus. The account menu links to Settings and uses the existing server-backed sign-out.
+Overview links to Monitors. Analytics, Settings, and the future Platform modules use one Coming Soon page with status and descriptions from `client/src/config/navigation.js`. The workspace uses a 248px sidebar at widths of 1024px and above. Collapse reduces it to a 64px icon rail. At narrower widths, the same navigation opens in a modal drawer. Escape, the close button, and following a link dismiss it and restore focus. The account menu links to Settings and uses the existing server-backed sign-out.
 
 Authentication pages, Overview, and Coming Soon load on demand. The existing session bootstrap stays in the entry bundle, and the layout stays mounted while its child page loads. [Layout architecture](docs/architecture.md#application-layouts)
 
@@ -659,6 +659,20 @@ PATCH and DELETE share provisional process-local limits of 180 requests per minu
 To reproduce live mutation verification, apply the seven migrations to a fresh disposable database named `wolfsense_monitor_mutation_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-mutation.live.js` with its `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_MUTATION_TEST_PORT`, and a test-only `ACCESS_TOKEN_SECRET`. The suite supplies fake DNS results.
 
 Task 18 passed all 355 automated backend tests on Node.js 24, including 30 mutation tests. On disposable PostgreSQL 18.7, concurrent edits to separate fields both persisted, deletion during DNS prevented the pending PATCH from updating the row, and one replacement creation succeeded after quota release. Monitor migration, creation, listing, and all three authentication live suites passed.
+
+## Monitor management UI
+
+Verified users can list and create configurations at `/dashboard/monitors` and view a saved record at `/dashboard/monitors/:monitorId`. Both pages support editing, pause, resume, and permanent deletion using the existing API. The forms share the monitor field rules. The edit form sends changed fields, so an unchanged target skips URL admission. Active and Paused describe saved configuration. Availability history depends on the future check engine.
+
+The list uses the API's opaque cursor, keeps previous cursors in memory, and clears that history when the filter changes. Confirmed writes reload saved data. If a write response is lost or uncertain, the UI blocks further writes in that view until the user refreshes saved state. Mutation requests are never replayed automatically.
+
+Monitor requests require Web Locks. The app confirms the expected account under the same origin-wide lock used for login, refresh, and logout before dispatching. The lock coordinates tabs using this client. The API still enforces owner access. Browsers without Web Locks show an unavailable state for monitor management. [Frontend monitor architecture](docs/architecture.md#frontend-monitor-management)
+
+Live Chromium verification used Express through Vite, seven migrations on disposable PostgreSQL, controlled fake DNS, and fake mail. It covered creation, saved details, edits, pause and resume, deletion confirmation, cursor navigation, account switching, foreign monitor rejection, quota errors, backend downtime, and light and dark layouts at 1440px, 1024px, 768px, and 375px. Target URLs were displayed as text throughout.
+
+The production entry is 415.32 kB minified and 134.91 kB gzipped. The Monitors and Monitor Details route chunks are 3.30 kB and 2.49 kB minified. The monitor pages share an 8.07 kB chunk and the existing frontend validation stack. The build completed without a chunk-size warning.
+
+Task 19 passed a clean frontend install, lint, the production build, 100 frontend tests, and 355 backend regression tests on Node.js 24.
 
 ## Documentation
 

@@ -201,6 +201,12 @@ The dashboard index renders Overview. Child routes come from the planned entries
 
 The route modules use `React.lazy`. Suspense boundaries sit around the auth and dashboard outlets so the shell, store, and theme remain available during child-page transitions. The shared Loader announces a pending page module. Public Home and the small Not Found component load with the entry. [React route component loading](https://react.dev/reference/react/lazy)
 
+### Frontend monitor management
+
+The verified dashboard branch lazy-loads the monitor list and details pages. `monitorService.js` uses the shared Axios client, validates response envelopes, and returns normalized errors. The two pages share the native dialog, form, state badges, and action controls. Local hooks isolate saved data and pending actions by account and route. Reads abort when replaced or unmounted, and the coordinator also discards stale session results.
+
+The service holds the existing origin Web Lock while it confirms the expected account and dispatches the request. Monitor calls own this lock and bypass the optional Axios recovery interceptor. If a write is rejected because access expired, the coordinator rechecks or restores the session and asks the user to submit again. A timeout, transport failure, or uncertain server response requires refreshing saved state before repeating any write in the view. Payloads stay in local form state. The list only knows the returned page and cursor, with the selected filter preserved on routine updates.
+
 ## Later versions
 
 Redis and BullMQ can take over scheduling and job delivery while workers reuse the check workflow. AWS can host the application and its data services as deployment needs grow. A future AI service can consume selected incident and telemetry context through a dedicated integration. Add modules, abstractions, and tables when the implementing task needs them.
