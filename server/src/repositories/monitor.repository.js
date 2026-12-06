@@ -3,6 +3,13 @@ import { getPool } from '../db/index.js';
 const publicMonitorColumns = `id, name, target_url AS "targetUrl", interval_seconds AS "intervalSeconds",
   is_active AS "isActive", created_at AS "createdAt", updated_at AS "updatedAt"`;
 
+const updateColumns = {
+  name: 'name',
+  targetUrl: 'target_url',
+  intervalSeconds: 'interval_seconds',
+  isActive: 'is_active',
+};
+
 export async function lockMonitorOwner(client, userId) {
   const { rows: [owner] } = await client.query(
     `SELECT (email_verified_at IS NOT NULL) AS "isEmailVerified"
@@ -59,4 +66,37 @@ export async function findOwnerMonitor(userId, monitorId) {
     [monitorId, userId],
   );
   return monitor;
+}
+
+export async function ownerMonitorExists(userId, monitorId) {
+  const { rowCount } = await getPool().query(
+    'SELECT 1 FROM public.monitors WHERE id = $1 AND user_id = $2',
+    [monitorId, userId],
+  );
+  return rowCount > 0;
+}
+
+export async function updateOwnerMonitor(userId, monitorId, input) {
+  const values = [monitorId, userId];
+  const assignments = [];
+  for (const [field, column] of Object.entries(updateColumns)) {
+    if (!Object.hasOwn(input, field)) continue;
+    const position = values.push(input[field]);
+    assignments.push(`${column} = $${position}`);
+  }
+  assignments.push('updated_at = clock_timestamp()');
+  const { rows: [monitor] } = await getPool().query(
+    `UPDATE public.monitors SET ${assignments.join(', ')}
+     WHERE id = $1 AND user_id = $2 RETURNING ${publicMonitorColumns}`,
+    values,
+  );
+  return monitor;
+}
+
+export async function deleteOwnerMonitor(userId, monitorId) {
+  const { rowCount } = await getPool().query(
+    'DELETE FROM public.monitors WHERE id = $1 AND user_id = $2',
+    [monitorId, userId],
+  );
+  return rowCount > 0;
 }

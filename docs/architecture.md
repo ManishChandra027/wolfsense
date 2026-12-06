@@ -91,6 +91,14 @@ List SQL always includes `user_id`. Fixed optional clauses apply the enabled-sta
 
 PostgreSQL formats the boundary timestamp in UTC with six fractional digits. This preserves microseconds for pagination and keeps the public timestamps consistent with creation. The cursor uses canonical, unpadded base64url JSON with `v`, `createdAt`, `id`, and `isActive` (`null` for an unfiltered query). The decoder allows up to 256 encoded characters and 160 decoded bytes, validates the schema, and checks the filter context. A caller can supply a different valid boundary, so ownership always comes from the current session. Pages use separate database reads, and writes can change the result set between requests. [PostgreSQL timestamp formatting](https://www.postgresql.org/docs/18/functions-formatting.html)
 
+### Monitor mutations
+
+PATCH and DELETE use parameterized SQL scoped to the monitor UUID and the authenticated owner. PATCH constructs assignments from a fixed field-to-column map and sets `updated_at` in PostgreSQL. Concurrent writes to different fields preserve both changes. For the same field, the last successful write wins. A missing row returns the same 404 as an inaccessible row. [PostgreSQL read committed isolation](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED)
+
+A URL change checks ownership before admission and repeats the scope in the final UPDATE. DNS runs outside a transaction and without a row lock. A failed check leaves the saved configuration intact. If deletion wins during admission, the final UPDATE affects zero rows and returns 404. Pause and resume set an explicit desired state. DELETE removes the row permanently and frees quota capacity once committed.
+
+Future scheduling must exclude paused monitors and account for resume eligibility. In-flight checks must avoid recreating deleted monitors or attaching old-target results after a target change. Check-result storage must define what happens to history on monitor deletion. [Monitor mutation API](../README.md#edit-pause-resume-or-delete-a-monitor)
+
 ### Outbound request requirements
 
 The creation-time DNS result describes the target at admission. Before enabling outbound monitoring, the check engine must enforce the following independently:

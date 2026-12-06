@@ -644,6 +644,22 @@ Task 17 passed all 325 automated backend tests on Node.js 24, including 54 new r
 
 To reproduce the live read checks, apply all seven migrations to a fresh disposable database named `wolfsense_monitor_read_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-read.live.js` with that `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_READ_TEST_PORT` set to its port, and a test-only `ACCESS_TOKEN_SECRET`.
 
+## Edit, pause, resume, or delete a monitor
+
+Use `PATCH /api/v1/monitors/:monitorId` with any nonempty combination of `name`, `targetUrl`, `intervalSeconds`, and `isActive`. For example, `{"name":"Production API V2","intervalSeconds":60}` edits two fields. A PATCH changes the supplied fields, refreshes `updatedAt`, and returns HTTP 200 with `data.monitor` and the message `Monitor updated successfully.`
+
+Send `{"isActive":false}` to pause or `{"isActive":true}` to resume. Repeating a state request preserves the requested state and may advance `updatedAt`. Omitted fields retain their saved values. State changes affect configuration and future scheduling eligibility.
+
+Send `DELETE /api/v1/monitors/:monitorId` without a body or with an empty JSON object for permanent deletion. HTTP 200 returns `{"success":true,"message":"Monitor deleted successfully."}`. Successful deletion frees one account quota slot. Paused monitors continue counting toward the quota.
+
+Both routes require an active session, verified email, and `X-CSRF-Protection: 1` under the trusted-origin policy. Responses use `Cache-Control: no-store` and request IDs. Missing and other-account monitors share `404 MONITOR_NOT_FOUND`. Invalid bodies, IDs, and targets return 400. A temporary DNS failure returns `503 MONITOR_DNS_UNAVAILABLE`, and unexpected database failures return a safe 500. A replacement URL undergoes the existing canonicalization and DNS admission checks after ownership is confirmed. Other edits use the saved URL as-is.
+
+PATCH and DELETE share provisional process-local limits of 180 requests per minute per process, 60 per 15 minutes per socket peer, and 40 per 15 minutes per account. A rate-limited response includes `429 RATE_LIMITED` and `Retry-After`. Concurrent changes to separate fields survive. The last successful write wins for edits to the same field. [Monitor mutation architecture](docs/architecture.md#monitor-mutations)
+
+To reproduce live mutation verification, apply the seven migrations to a fresh disposable database named `wolfsense_monitor_mutation_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-mutation.live.js` with its `DATABASE_URL`, `NODE_ENV=test`, `WOLFSENSE_MONITOR_MUTATION_TEST_PORT`, and a test-only `ACCESS_TOKEN_SECRET`. The suite supplies fake DNS results.
+
+Task 18 passed all 355 automated backend tests on Node.js 24, including 30 mutation tests. On disposable PostgreSQL 18.7, concurrent edits to separate fields both persisted, deletion during DNS prevented the pending PATCH from updating the row, and one replacement creation succeeded after quota release. Monitor migration, creation, listing, and all three authentication live suites passed.
+
 ## Documentation
 
 - [Roadmap](docs/roadmap.md)

@@ -149,7 +149,7 @@ it('requires CSRF, authentication, an active session and verified email before r
   expect(connect).not.toHaveBeenCalled();
 });
 
-it('accepts only the creation route and uses the shared JSON body size limit', async () => {
+it('rejects deletion at the collection path and uses the shared JSON body size limit', async () => {
   await request(app).delete(path).expect(404);
   const response = await post().send({ ...input, name: 'sensitive-name'.repeat(10_000) }).expect(413);
   expectPublicError(response, 'PAYLOAD_TOO_LARGE', null);

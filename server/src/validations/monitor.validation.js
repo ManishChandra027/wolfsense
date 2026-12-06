@@ -4,21 +4,43 @@ import { validateBody } from '../middleware/validate-body.middleware.js';
 import { ApiError } from '../utils/ApiError.js';
 import { isMonitorUrlInput } from '../utils/monitorUrl.js';
 
-const createMonitorSchema = z.strictObject({
+const monitorFields = {
   name: z.string().refine((value) => value.isWellFormed() && !/[\p{Cc}\p{Bidi_Control}]/u.test(value))
     .transform((value) => value.trim())
     .refine((value) => value.length > 0 && [...value].length <= monitorPolicy.maxNameLength),
   targetUrl: z.string().refine(isMonitorUrlInput).transform((value) => value.trim()),
   intervalSeconds: z.number().int()
-    .refine((value) => monitorPolicy.intervalSeconds.includes(value))
-    .default(monitorPolicy.defaultIntervalSeconds),
-});
+    .refine((value) => monitorPolicy.intervalSeconds.includes(value)),
+};
 
-export const validateCreateMonitor = validateBody(createMonitorSchema, {
+const monitorMessages = {
   name: `Provide a monitor name of 1 to ${monitorPolicy.maxNameLength} characters without control characters`,
   targetUrl: `Provide a target URL of at most ${monitorPolicy.maxUrlLength} characters without control characters`,
   intervalSeconds: `Choose an interval of ${monitorPolicy.intervalSeconds.join(', ')} seconds`,
+  isActive: 'Provide a boolean for the enabled state',
+  body: 'Provide at least one monitor field to update',
+};
+const createMonitorSchema = z.strictObject({
+  ...monitorFields,
+  intervalSeconds: monitorFields.intervalSeconds.default(monitorPolicy.defaultIntervalSeconds),
 });
+const updateMonitorSchema = z.strictObject({ ...monitorFields, isActive: z.boolean() }).partial()
+  .refine((value) => Object.keys(value).length > 0, { path: ['body'] });
+
+export const validateCreateMonitor = validateBody(createMonitorSchema, monitorMessages);
+export const validateUpdateMonitor = validateBody(updateMonitorSchema, monitorMessages);
+const validateEmptyDeleteBody = validateBody(z.strictObject({}).optional(), {});
+
+export function validateDeleteMonitor(request, response, next) {
+  const hasBody = Number(request.get('Content-Length')) > 0 || request.get('Transfer-Encoding') !== undefined;
+  // The global JSON parser leaves bodies with other content types unparsed.
+  if (request.body === undefined && hasBody) {
+    throw new ApiError(400, 'Invalid request body', 'VALIDATION_ERROR', [
+      { field: 'body', message: 'Send no body or an empty JSON object' },
+    ]);
+  }
+  return validateEmptyDeleteBody(request, response, next);
+}
 
 const { defaultLimit, maxLimit } = monitorPolicy.pagination;
 const listQuerySchema = z.strictObject({

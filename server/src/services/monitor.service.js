@@ -1,7 +1,8 @@
 import { monitorPolicy } from '../config/monitor.js';
 import { withTransaction } from '../db/transaction.js';
 import {
-  countOwnerMonitors, findOwnerMonitor, insertMonitor, listOwnerMonitors, lockMonitorOwner,
+  countOwnerMonitors, deleteOwnerMonitor, findOwnerMonitor, insertMonitor, listOwnerMonitors,
+  lockMonitorOwner, ownerMonitorExists, updateOwnerMonitor,
 } from '../repositories/monitor.repository.js';
 import { ApiError } from '../utils/ApiError.js';
 import { decodeMonitorCursor, encodeMonitorCursor } from '../utils/monitorCursor.js';
@@ -37,6 +38,25 @@ export async function listMonitors(userId, { limit, cursor, isActive }) {
 
 export async function getMonitor(userId, monitorId) {
   const monitor = await findOwnerMonitor(userId, monitorId);
-  if (!monitor) throw new ApiError(404, 'Monitor not found.', 'MONITOR_NOT_FOUND');
+  if (!monitor) throw monitorNotFound();
   return monitor;
+}
+
+function monitorNotFound() {
+  return new ApiError(404, 'Monitor not found.', 'MONITOR_NOT_FOUND');
+}
+
+export async function updateMonitor(userId, monitorId, input) {
+  let changes = input;
+  if (Object.hasOwn(input, 'targetUrl')) {
+    if (!await ownerMonitorExists(userId, monitorId)) throw monitorNotFound();
+    changes = { ...input, targetUrl: await validateMonitorTarget(input.targetUrl) };
+  }
+  const monitor = await updateOwnerMonitor(userId, monitorId, changes);
+  if (!monitor) throw monitorNotFound();
+  return monitor;
+}
+
+export async function deleteMonitor(userId, monitorId) {
+  if (!await deleteOwnerMonitor(userId, monitorId)) throw monitorNotFound();
 }

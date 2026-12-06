@@ -1,4 +1,4 @@
-import { createMonitor, getMonitor, listMonitors } from '../services/monitor.service.js';
+import { createMonitor, deleteMonitor, getMonitor, listMonitors, updateMonitor } from '../services/monitor.service.js';
 
 export async function create(request, response) {
   const monitor = await createMonitor(request.auth.userId, request.body);
@@ -17,4 +17,14 @@ export async function list(request, response) {
 export async function get(request, response) {
   const monitor = await getMonitor(request.auth.userId, request.monitorId);
   response.status(200).json({ success: true, message: 'Monitor retrieved successfully.', data: { monitor } });
+}
+
+export async function update(request, response) {
+  const monitor = await updateMonitor(request.auth.userId, request.monitorId, request.body);
+  response.status(200).json({ success: true, message: 'Monitor updated successfully.', data: { monitor } });
+}
+
+export async function remove(request, response) {
+  await deleteMonitor(request.auth.userId, request.monitorId);
+  response.status(200).json({ success: true, message: 'Monitor deleted successfully.' });
 }

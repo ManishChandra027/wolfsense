@@ -1,11 +1,12 @@
 import { Router } from 'express';
-import { create, get, list } from '../controllers/monitor.controller.js';
+import { create, get, list, remove, update } from '../controllers/monitor.controller.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
 import { requireCsrfProtection } from '../middleware/csrf.middleware.js';
-import { monitorCreationLimits, monitorReadLimits } from '../middleware/monitor-rate-limit.middleware.js';
+import { monitorCreationLimits, monitorMutationLimits, monitorReadLimits } from '../middleware/monitor-rate-limit.middleware.js';
 import { requireVerifiedUser } from '../middleware/requireVerifiedUser.middleware.js';
 import {
-  handleMonitorIdDecodingError, validateCreateMonitor, validateListMonitors, validateMonitorId,
+  handleMonitorIdDecodingError, validateCreateMonitor, validateDeleteMonitor, validateListMonitors,
+  validateMonitorId, validateUpdateMonitor,
 } from '../validations/monitor.validation.js';
 
 const router = Router();
@@ -20,6 +21,19 @@ const readAccess = [
 
 router.get('/monitors', readAccess, validateListMonitors, list);
 router.get('/monitors/:monitorId', readAccess, validateMonitorId, get);
+
+const mutationAccess = [
+  requireCsrfProtection,
+  monitorMutationLimits.process,
+  monitorMutationLimits.ip,
+  requireAuth,
+  requireVerifiedUser,
+  monitorMutationLimits.account,
+  validateMonitorId,
+];
+
+router.patch('/monitors/:monitorId', mutationAccess, validateUpdateMonitor, update);
+router.delete('/monitors/:monitorId', mutationAccess, validateDeleteMonitor, remove);
 
 router.post(
   '/monitors',
