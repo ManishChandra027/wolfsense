@@ -33,6 +33,12 @@ export const monitorCheckFailures = {
   skipped: ['ENGINE_BUSY', 'CHECK_CANCELLED'],
 };
 
+export const monitorStatsRanges = {
+  '24h': { windowHours: 24, bucketHours: 1, bucketInterval: '1h' },
+  '7d': { windowHours: 168, bucketHours: 24, bucketInterval: '1d' },
+  '30d': { windowHours: 720, bucketHours: 24, bucketInterval: '1d' },
+};
+
 const redirectStatuses = new Set([300, 301, 302, 303, 305, 307, 308]);
 
 export function monitorHttpFailureCode(statusCode) {

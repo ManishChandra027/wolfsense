@@ -739,6 +739,29 @@ Run `node tests/monitor-scheduler.live.js` from `server/` with `NODE_ENV=test`, 
 
 Task 23 passed 478 backend tests and 109 frontend tests without retries on Node.js 24. The dedicated engine and controlled HTTP/TLS run passed 34 tests. Ten disposable PostgreSQL 18.7 suites passed, including scheduler restart, shutdown, bounded retention, and rollback and reapplication. The read-only development ledger showed two applied and seven pending migrations.
 
+## Monitoring statistics APIs
+
+`GET /api/v1/monitors/stats?range=7d` returns the dashboard summary, an owned `monitors` collection, and a gap-filled `series`. `GET /api/v1/monitors/:monitorId/stats?range=30d` returns a single `monitor`, its summary, and its series. Both return HTTP 200 with `{ success, message, data }`. A missing or foreign monitor returns the same `404 MONITOR_NOT_FOUND`.
+
+Both reads require an active authenticated session and verified email and return `Cache-Control: no-store`. They remain available with both monitoring flags disabled. The only query parameter is `range`. Use `24h` (the default), `7d`, or `30d`.
+
+| Response field | Meaning |
+| --- | --- |
+| `range`, `from`, `to`, `bucketInterval` | Rolling elapsed-time window from the database clock. `from` is inclusive and `to` is exclusive. Timestamps are UTC ISO strings. Buckets are UTC hours for `24h` and UTC days for the longer ranges. |
+| `summary` | Counts for total, UP, DOWN, UNKNOWN, manual, and scheduled observations, plus uptime, average response time, and response sample count. The dashboard also reports active, paused, and the four observed availability counts. |
+| `monitors` or `monitor` | The dashboard returns ID, name, configuration state, latest outcome and time, and the monitor's uptime, average response time, and observation count in the window. Monitor detail also returns the latest HTTP status, response time, and safe failure code. |
+| `series` | Each bucket contains its UTC start, total, UP, DOWN, and UNKNOWN counts, uptime, average response time, and sample count. Edge buckets can be partial. Empty buckets have zero counts and null metrics. |
+
+The latest retained observation uses the current target revision and can fall outside the selected range. Pending active monitors have no such observation. Paused monitors are counted separately, and their current-revision observations still contribute to window statistics.
+
+Uptime is `UP / (UP + DOWN) × 100`, rounded to two decimal places at most. An account with two UP, one DOWN, and one UNKNOWN observation has `66.67` percent sample-based uptime. With zero conclusive observations, uptime is null. Average response time includes every measured HTTP response, including unsuccessful responses and legitimate zero-millisecond samples. It rounds to a whole millisecond and is null when there are no samples. Account metrics are calculated from the underlying samples.
+
+Analytics uses its own request limits of 120 per minute process-wide, 60 per 15 minutes per direct peer, and 40 per 15 minutes per account. Limited responses include `Retry-After`. [Query design and retention limits](docs/architecture.md#monitoring-statistics)
+
+For live verification, explicitly apply all nine migrations to a fresh disposable database named `wolfsense_monitor_stats_test` on `127.0.0.1`. From `server/`, run `node tests/monitor-stats.live.js` with `NODE_ENV=test`, its `DATABASE_URL`, the explicit port in `WOLFSENSE_STATS_TEST_PORT`, and a test signing secret. Keep both monitoring flags disabled. The suite measures the real read query with `EXPLAIN ANALYZE` on synthetic observations.
+
+On disposable PostgreSQL 18.7, six local `EXPLAIN ANALYZE` runs per 30-day query measured 141.2–187.3 ms for 201,600 observations across 20 owned monitors, and 5.2–10.1 ms for one monitor with 10,080 observations. The fixture also held 20,160 bulk observations for another owner. These times measure PostgreSQL execution. The statistics suite and ten live regression suites passed, along with 500 backend, 109 frontend, and 34 dedicated engine and controlled HTTP/TLS tests on Node.js 24.
+
 ## Documentation
 
 - [Roadmap](docs/roadmap.md)

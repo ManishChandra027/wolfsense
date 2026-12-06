@@ -62,7 +62,6 @@ The registration rate limiter uses the library's expiring in-memory stores and r
 | `password_reset_challenges` | Track recovery OTPs, temporary reset credentials, and persistent recovery limits. | UUID, indexed user FK with cascade delete, target email, OTP HMAC, attempts and last failure, creation and expiry, OTP verification timestamp, unique reset digest and expiry, consumption and invalidation. A partial unique index allows one outstanding challenge per user. Implemented. |
 | `monitors` | Store a user's monitoring configuration. | Generated UUID, required owner UUID with cascade delete, name, target URL, interval, enabled or paused state, and creation and update timestamps. Implemented by the seventh migration. |
 | `monitor_checks` | Store completed observations by monitor and target revision. | Attempt UUID, monitor FK with cascade delete, revision, source, outcome, status, timings, stable failure code, and exact check start. Implemented by the eighth migration. |
-| `monitor_checks` | Store each monitor's check results for history and analytics. | ID, `monitor_id`, check timestamp, outcome, nullable HTTP status and response duration, and an optional safe failure category. Planned. |
 
 ## Monitor configuration
 
@@ -185,6 +184,22 @@ This is single-process, best-effort, start-to-start scheduling. A crash after re
 Retention uses the database clock and an indexed CTE to select up to 1,000 oldest rows older than 30 days, with UUID ties broken deterministically. `FOR UPDATE SKIP LOCKED` leaves rows under concurrent change for later passes. The single polling loop prevents overlapping cleanup. After a maintenance error, dispatch waits for the next successful cleanup, approximately one minute later. Existing checks can finish. Expiration is bounded and eventual, and manual result lookup can return 404 after a row expires.
 
 The server starts scheduling after listening only when both safety flags are explicitly enabled. Schema changes run through the separate migration CLI. Shutdown clears the scheduler timer, closes both execution paths to new work, cancels active network checks, and waits for polling and already-started persistence before ending the pool. The existing ten-second hard stop still bounds shutdown. Production activation also requires isolated egress, blocks for internal and metadata services and WolfSense-owned infrastructure, trusted DNS, and traffic controls. [Configuration and disposable test instructions](../README.md#automatic-monitoring)
+
+## Monitoring statistics
+
+The dashboard and individual statistics routes use an independent process, socket-peer, and authenticated-account limiter. Each requires a verified session, takes ownership from that session, validates a fixed range, and uses the monitor namespace's private cache policy. The individual route shares the CRUD UUID validator and missing-monitor response.
+
+Each response comes from one parameterized PostgreSQL statement. A common table expression scopes monitors by owner before joining observations by monitor ID and current target revision. The existing owner-first monitor index and the `(monitor_id, target_revision, checked_at DESC, id DESC)` index support those lookups. Grouping sets compute whole-window, per-monitor, and per-bucket aggregates from the same filtered observations. A bounded lateral lookup reads each monitor's latest retained current-target check, ordered by check timestamp and UUID descending. All reads share one statement snapshot, so concurrent edits cannot put an older revision in the series and a newer revision in the summary.
+
+The database clock establishes the half-open window `[from, to)`, with elapsed hours used for all supported ranges. The query aligns bucket starts to an explicit UTC origin using fixed intervals. A rolling 24-hour window has at most 25 hourly buckets, and 7- and 30-day windows have at most 8 and 31 daily buckets. The first and last buckets can be partial. Empty buckets have zero counts and null latency and uptime. Raw observations stay in PostgreSQL.
+
+Only active monitors contribute to observed availability counts. Their latest retained observation may predate the selected period, and the timestamp remains part of the response. An active monitor without a current-revision check inside the 30-day retention horizon is pending. Paused monitors contribute historical current-revision observations to the aggregate while remaining a separate configuration count. Changing A to B and back to A creates a new revision and leaves the former measurements in history.
+
+Availability uses the ratio of UP to conclusive checks, excluding UNKNOWN. It measures sampled availability and depends on check frequency. Latency averages all non-null response-time samples and uses whole milliseconds. Measurements for HTTP error responses and zero-millisecond responses count. With no eligible denominator or latency sample, the corresponding metric is null. Account metrics weight individual samples across all owned monitors and both sources. [Response fields, requests, and limits](../README.md#monitoring-statistics-apis)
+
+Raw-history aggregation uses the current V1 quota, retention horizon, and query timeouts. In the local 30-day fixture, PostgreSQL used the current-target index in both plans, also used the expiration index in the dashboard plan, and ran mixed aggregation for the grouping sets. Across six runs per query, the database executor took 141.2–187.3 ms for 20 owned monitors with 201,600 observations, and 5.2–10.1 ms for one monitor with 10,080 observations. The fixture contained 20,160 additional bulk observations for another owner. Measure the plans again as histories grow.
+
+Physical cleanup runs while automatic monitoring is enabled. In manual-only mode, old rows can accumulate even though statistics exclude them. Production needs an operational retention solution for that mode.
 
 ## Login and session creation
 
