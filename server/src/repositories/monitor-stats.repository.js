@@ -41,7 +41,7 @@ export const monitorStatsSql = `
      FROM metrics s WHERE s.monitor_id IS NULL AND s.bucket_start IS NULL) AS summary,
     COALESCE((
       SELECT jsonb_agg(jsonb_build_object(
-        'id', m.id, 'name', m.name, 'isActive', m.is_active,
+        'id', m.id, 'name', m.name, 'isActive', m.is_active, 'targetRevision', m.target_revision,
         'latestOutcome', latest.outcome,
         'latestCheckAt', to_char(latest.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
         'latestStatusCode', latest.status_code, 'latestResponseTimeMs', latest.response_time_ms,

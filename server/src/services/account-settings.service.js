@@ -8,10 +8,14 @@ import { hashPassword, verifyPassword } from '../utils/password.js';
 
 const invalidSession = () => new ApiError(401, 'Session is invalid or expired.', 'SESSION_INVALID');
 
-export async function updateProfile(userId, fullName) {
-  const user = await updateFullName(userId, fullName);
-  if (!user) throw invalidSession();
-  return user;
+export function updateProfile({ userId, sessionId }, fullName) {
+  return withTransaction(async (client) => {
+    // Recheck authorization after waiting for the same user lock as password changes.
+    const user = await lockUserForLogin(client, userId);
+    if (!user || !await lockActiveSession(client, sessionId, userId)) throw invalidSession();
+    if (user.emailVerifiedAt === null) throw new ApiError(403, 'Verify your email to continue.', 'EMAIL_NOT_VERIFIED');
+    return updateFullName(client, userId, fullName);
+  });
 }
 
 export async function changePassword({ userId, sessionId }, { currentPassword, newPassword }) {

@@ -64,7 +64,8 @@ export async function listOwnerMonitors(userId, { rowLimit, isActive, before }) 
 
 export async function findOwnerMonitor(userId, monitorId) {
   const { rows: [monitor] } = await getPool().query(
-    `SELECT ${publicMonitorColumns} FROM public.monitors WHERE id = $1 AND user_id = $2`,
+    `SELECT ${publicMonitorColumns}, target_revision AS "targetRevision"
+     FROM public.monitors WHERE id = $1 AND user_id = $2`,
     [monitorId, userId],
   );
   return monitor;

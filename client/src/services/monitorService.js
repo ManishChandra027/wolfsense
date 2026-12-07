@@ -11,6 +11,7 @@ const monitor = z.object({
   isActive: z.boolean(), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
 });
 const detail = z.object({ monitor });
+const detailSnapshot = z.object({ monitor: monitor.extend({ targetRevision: z.int32().positive() }) });
 const page = z.object({
   monitors: z.array(monitor).max(20),
   pagination: z.object({
@@ -19,7 +20,7 @@ const page = z.object({
 });
 const success = z.object({ success: z.literal(true), message: z.string() });
 const path = '/monitors';
-const manualCheckUnavailable = new Set(['MONITOR_EXECUTION_DISABLED', 'MONITOR_CHECK_BUSY', 'MONITOR_CHECK_CANCELLED']);
+const manualCheckUnavailable = new Set(['MONITOR_EXECUTION_DISABLED', 'MONITOR_CHECK_BUSY', 'MONITOR_CHECK_CANCELLED', 'MONITOR_RETENTION_UNAVAILABLE']);
 const checkResult = z.strictObject({
   ...storedCheckFields, source: z.literal('MANUAL'),
 }).refine(isStoredCheck);
@@ -58,7 +59,7 @@ export const getDashboardStats = (userId, range, signal) =>
   request(userId, { method: 'get', url: path + '/stats', params: { range } }, dashboardStatsFor(range), signal);
 export const getMonitor = async (userId, id, signal) =>
   request(userId, { method: 'get', url: detailPath(id) },
-    detail.refine(({ monitor }) => monitor.id === id.toLowerCase()), signal);
+    detailSnapshot.refine(({ monitor }) => monitor.id === id.toLowerCase()), signal);
 export const getMonitorStats = async (userId, id, range, signal) =>
   request(userId, { method: 'get', url: detailPath(id) + '/stats', params: { range } }, monitorStatsFor(id, range), signal);
 export const listMonitorChecks = async (userId, id, params = {}, signal) =>

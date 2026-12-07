@@ -40,17 +40,15 @@ function MonitorDetail({ userId, monitorId }) {
     stats.reload();
     history.refreshFirst();
   });
-  function reloadBoth() {
+  function refreshDetails() {
     reload();
     stats.reload();
+    history.refreshFirst();
   }
   const actions = useMonitorActions(userId, (deleted) => {
     manual.clearResult();
     if (deleted) navigate(monitorsPath, { replace: true });
-    else {
-      reloadBoth();
-      history.refreshFirst();
-    }
+    else refreshDetails();
   }, async (signal) => {
     try { await read(signal); } catch (error) {
       if (normalizeApiError(error).code !== 'MONITOR_NOT_FOUND') throw error;
@@ -59,7 +57,8 @@ function MonitorDetail({ userId, monitorId }) {
   const monitor = data?.monitor;
   const observed = stats.data?.monitor;
   const mismatch = monitor && observed &&
-    (monitor.id !== observed.id || monitor.name !== observed.name || monitor.isActive !== observed.isActive);
+    (monitor.targetRevision !== observed.targetRevision || monitor.name !== observed.name || monitor.isActive !== observed.isActive);
+  const historyMismatch = monitor && history.data && monitor.targetRevision !== history.data.targetRevision;
   const checkLabel = manual.uncertainAttempt ? 'Start new check' : 'Check Now';
 
   return (
@@ -68,10 +67,7 @@ function MonitorDetail({ userId, monitorId }) {
       <h1 data-monitor-heading tabIndex={-1} className="text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">{monitor?.name ?? 'Monitor details'}</h1>
       <MonitorDialogs actions={actions} />
       {loading && <Loader label="Loading monitor details" />}
-      {failure && <Card className="grid gap-3"><AuthError failure={failure} /><Button variant="outline" onClick={() => {
-        reloadBoth();
-        history.refreshFirst();
-      }}>Retry loading monitor</Button></Card>}
+      {failure && <Card className="grid gap-3"><AuthError failure={failure} /><Button variant="outline" onClick={refreshDetails}>Retry loading monitor</Button></Card>}
       {monitor && (
         <>
           <div className="flex flex-wrap gap-2">
@@ -85,11 +81,12 @@ function MonitorDetail({ userId, monitorId }) {
             loading={manual.pending === 'read'} loadingText="Looking up result…"
             disabled={!!manual.pending || !!actions.dialog || actions.busy || actions.uncertain}
             onClick={manual.reconcile}>Check result</Button>}
-          <MonitorPerformance {...{ stats, range, setRange, mismatch }} reload={mismatch || stats.failure?.code === 'MONITOR_NOT_FOUND' ? reloadBoth : stats.reload} />
+          <MonitorPerformance {...{ stats, range, setRange, mismatch }} reload={mismatch || stats.failure?.code === 'MONITOR_NOT_FOUND' ? refreshDetails : stats.reload} />
         </>
       )}
       <div aria-live="polite">{manual.check && <MonitorCheckResult check={manual.check} />}</div>
-      {monitor && <MonitorCheckHistory history={history} />}
+      {monitor && <MonitorCheckHistory history={historyMismatch ? { ...history, data: undefined, refreshFirst: refreshDetails } : history}
+        mismatch={historyMismatch} />}
       {monitor && (
         <Card className="grid min-w-0 gap-4">
           <h2 className="text-lg font-semibold">Saved configuration</h2>

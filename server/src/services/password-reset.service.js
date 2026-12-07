@@ -30,6 +30,7 @@ import { isMailConfigured, sendPasswordChangedEmail, sendPasswordResetEmail } fr
 const resetUnavailable = () => new ApiError(503, 'Password recovery is unavailable.', 'PASSWORD_RECOVERY_UNAVAILABLE');
 const invalidCode = () => new ApiError(400, 'Reset code is invalid or expired.', 'INVALID_RESET_OTP');
 const invalidCredential = () => new ApiError(401, 'Reset credential is invalid or expired.', 'INVALID_RESET_CREDENTIAL');
+const recoveryDeliveries = new Set();
 
 function digest(otp, userId, challengeId) {
   return hashOtp({ otp, userId, challengeId, purpose: policy.purpose });
@@ -61,28 +62,35 @@ async function issueResetChallenge(email) {
   });
 }
 
-export async function requestPasswordReset(email) {
-  if (!isMailConfigured() || !env.OTP_HMAC_SECRET) throw resetUnavailable();
-  const startedAt = performance.now();
+async function deliverPasswordReset(email) {
+  const challenge = await issueResetChallenge(email);
+  if (!challenge) return;
+  const accepted = await sendPasswordResetEmail({
+    to: challenge.email, otp: challenge.otp, expiresIn: policy.lifetimeSeconds,
+  });
+  if (accepted) return;
   try {
-    const challenge = await issueResetChallenge(email);
-    if (!challenge) return;
-
-    const accepted = await sendPasswordResetEmail({
-      to: challenge.email, otp: challenge.otp, expiresIn: policy.lifetimeSeconds,
-    });
-    if (!accepted) {
-      try {
-        await invalidateFailedResetSend(challenge.userId, challenge.id);
-      } catch {
-        return 'password_reset_delivery_cleanup_failed';
-      }
-      return 'password_reset_otp_delivery_failed';
-    }
-  } finally {
-    const remaining = policy.minimumForgotResponseMs - (performance.now() - startedAt);
-    if (remaining > 0) await delay(Math.ceil(remaining));
+    await invalidateFailedResetSend(challenge.userId, challenge.id);
+  } catch {
+    return 'password_reset_delivery_cleanup_failed';
   }
+  return 'password_reset_otp_delivery_failed';
+}
+
+export async function requestPasswordReset(email, reportFailure) {
+  if (!isMailConfigured() || !env.OTP_HMAC_SECRET ||
+      recoveryDeliveries.size >= policy.maxConcurrentDeliveries) throw resetUnavailable();
+
+  const delivery = deliverPasswordReset(email).catch(() => 'password_reset_processing_failed')
+    .then((event) => { if (event) reportFailure(event); })
+    .finally(() => recoveryDeliveries.delete(delivery));
+  recoveryDeliveries.add(delivery);
+  // Recovery lookup, challenge persistence and SMTP run independently of the response.
+  await delay(policy.minimumForgotResponseMs);
+}
+
+export async function drainPasswordResetDeliveries() {
+  await Promise.allSettled(recoveryDeliveries);
 }
 
 export async function exchangePasswordResetOtp({ email, otp }) {

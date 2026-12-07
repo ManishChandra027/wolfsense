@@ -86,6 +86,7 @@ const monitorStats = z.object({
   ...windowFields,
   monitor: z.object({
     ...monitorFields,
+    targetRevision: z.int32().positive(),
     latestOutcome: outcome.nullable(),
     latestCheckAt: timestamp.nullable(),
     latestStatusCode: checkObservationFields.statusCode,

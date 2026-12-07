@@ -176,8 +176,17 @@ try {
   stage = 'password change, revocation and invalidated reset credential';
   const second = cookiePair(await login(owner).expect(200));
   const reset = await resetCookie(owner);
-  await change(owner.cookies).expect(200).expect('Cache-Control', 'no-store');
-  for (const cookies of [owner.cookies, second]) {
+  let rotated;
+  await inUserLock(owner.id, async (release) => {
+    const pendingChange = change(owner.cookies).expect(200).expect('Cache-Control', 'no-store').then((response) => response);
+    await waitForUserLocks(1);
+    rotated = cookiePair(await post('refresh', {}, second).expect(200));
+    const pendingReset = post('reset-password', { newPassword: resetPassword }, reset).expect(401).then((response) => response);
+    await waitForUserLocks(2);
+    await release();
+    await Promise.all([pendingChange, pendingReset]);
+  });
+  for (const cookies of [owner.cookies, second, rotated]) {
     await me(cookies).expect(401);
     await post('refresh', {}, cookies).expect(401);
   }
@@ -238,6 +247,20 @@ try {
     assert.equal((await stale).status, 401);
   });
   await login(racing, newPassword).expect(200);
+
+  stage = 'login-first session is revoked by the waiting password change';
+  const loginFirst = await account('login-first');
+  await inUserLock(loginFirst.id, async (release) => {
+    const signingIn = login(loginFirst).expect(200).then((response) => response);
+    await waitForUserLocks(1);
+    const changing = change(loginFirst.cookies).expect(200).then((response) => response);
+    await waitForUserLocks(2);
+    await release();
+    const [session] = await Promise.all([signingIn, changing]);
+    const cookies = cookiePair(session);
+    await me(cookies).expect(401);
+    await post('refresh', {}, cookies).expect(401);
+  });
 
   stage = 'session invalidation after middleware authentication';
   const goingAway = await account('going-away');

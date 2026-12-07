@@ -458,7 +458,7 @@ Invoke-RestMethod -Method Post -Uri "$authUrl/reset-password" -Headers $csrf `
 
 Codes last 10 minutes. PostgreSQL enforces a 60-second resend cooldown, five sends in a rolling hour, five incorrect attempts per challenge, and ten incorrect attempts across recent challenges on the account. All failures for a challenge count for 60 minutes after that challenge's latest failure. Resending replaces the previous OTP and any unused reset credential. Failed deliveries count toward the quota and conditionally invalidate only their own outstanding challenge. SMTP timeouts can occur after provider acceptance. Account-specific mail and cleanup failures keep the same public response. Missing global SMTP or HMAC configuration returns `503 PASSWORD_RECOVERY_UNAVAILABLE` for valid forgot-password requests.
 
-A 250 ms response floor absorbs short timing differences. Calls that wait for SMTP can still be observably slower and may reveal account existence through timing. Process, socket-IP, and normalized-input limits can return `429` with `Retry-After`. A caller can temporarily consume the quota for a known address. That behavior affects recovery attempts while leaving ordinary login and existing sessions available. [OWASP password recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)
+The generic response has a 250 ms floor and proceeds independently of lookup and mail delivery. At most eight recovery jobs run in the process. Saturation returns a generic `503` before account lookup, and limits can return `429` with `Retry-After`. Shared resource contention can still affect timing, and accepted mail can be lost if the process exits abruptly. [OWASP password recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)
 
 ### Verify and reset
 
@@ -748,9 +748,9 @@ Both `MONITOR_EXECUTION_ENABLED` and `MONITOR_SCHEDULER_ENABLED` must be explici
 
 Every five seconds, a native timer polls for up to 20 oldest-due active monitors with verified owners. The scheduler reserves at most five at a time, sharing a per-monitor guard with manual checks. Each reservation advances the next due time using the current database interval before the secure check begins. Paused monitors are excluded, restarts preserve due times, and downtime does not cause a burst of missed checks. Configured intervals are desired frequencies and can slip under load.
 
-Every minute while automatic monitoring operates, retention removes up to 1,000 observations older than 30 days. Cleanup covers both sources and every target revision. Expired rows may remain until a later batch, and a manual attempt can return 404 after it expires. If maintenance fails, scheduled dispatch pauses until a later cleanup succeeds.
+One maintenance lifecycle runs whenever monitoring execution is enabled. Manual-only mode uses a maintenance timer, and automatic mode runs the same bounded cleanup from its scheduler poll. A batch removes up to 1,000 observations older than 30 days, using PostgreSQL time, roughly once a minute. New observations pause until the first batch succeeds and after a maintenance failure. Existing manual attempts can still be reconciled while execution is paused, but an attempt can return 404 after eventual cleanup.
 
-Deploy V1 with **one monitoring application process**. Keep the scheduler disabled in production until egress is isolated, internal and cloud metadata services and WolfSense-owned infrastructure are blocked, and trusted DNS, destination policy maintenance, and traffic controls are in place. [Scheduling, retention, and shutdown details](docs/architecture.md#automatic-monitoring-scheduler)
+Deploy V1 with **one monitoring application process**. Production refuses to start with execution enabled unless `MONITOR_PRODUCTION_EGRESS_CONFIRMED=true`. Set it only after independently verifying isolated egress, internal and cloud metadata blocking, WolfSense-owned destinations, trusted DNS, and traffic controls. [Security verification and deployment gates](docs/security-verification.md)
 
 Run `node tests/monitor-scheduler.live.js` from `server/` with `NODE_ENV=test`, both monitoring flags enabled, a test signing secret, and a dedicated empty database named `wolfsense_monitor_scheduler_test` on `127.0.0.1`. Supply its `DATABASE_URL` and set `WOLFSENSE_SCHEDULER_TEST_PORT` to its explicit port. The suite applies all nine migrations, uses fake engine outcomes, and starts and stops isolated server processes.
 
@@ -795,7 +795,7 @@ Open a monitor to see its saved configuration, latest retained observation for t
 
 Range changes and Refresh statistics retrieve a new analytics snapshot. Check Now and successful attempt lookup refresh statistics after confirming the stored result. Saved edits, pause, resume, and mutation reconciliation refresh both configuration and statistics while preserving the selected range. Historical attempts keep their label. A statistics error leaves the confirmed manual result and valid configuration controls available. The overview and detail routes share one lazy chart bundle with UTC buckets, gaps, and accessible data tables.
 
-Configuration and statistics come from separate requests. When a name or activation state differs, the page asks for a refresh of both. An external target-only edit can occur between those reads. The existing public responses contain no target revision to establish that both snapshots describe the same revision.
+Monitor configuration, statistics, and history are separate requests. Their owner-scoped responses include the current `targetRevision` observed by each query. The page hides a mismatched panel and offers a bounded refresh of the detail snapshots. A target can still change after all three reads.
 
 Task 26 passed a clean client install, lint, production build, 131 frontend tests, and 500 backend tests on Node.js 24. The live details fixture used Chrome, the Vite proxy, the Express API, and all nine migrations on disposable PostgreSQL. It covered all ranges, charts and their data tables, account ownership, manual result persistence, and target changes in light and dark layouts from 375 to 1440 pixels. The application entry is 420.85 kB (137.05 kB gzipped), the lazy details route is 10.92 kB (3.45 kB gzipped), and the shared chart chunk is 386.94 kB (107.28 kB gzipped). The development migration ledger showed two applied and seven pending.
 
@@ -825,6 +825,8 @@ The clean client install, lint, and build passed. The final runs passed 118 fron
 To verify in Chromium, migrate a fresh disposable `wolfsense_overview_test` database on `127.0.0.1`, then run `node client/tests/dashboard.live.js` from the repository root. Set `NODE_ENV=test`, `DATABASE_URL`, `WOLFSENSE_OVERVIEW_TEST_PORT`, a test signing secret, and both execution flags to false. Set `WOLFSENSE_BROWSER_MODULE` to the absolute Playwright module path and `WOLFSENSE_BROWSER_EXECUTABLE` to the installed Chromium executable. Set `WOLFSENSE_OVERVIEW_SCREENSHOTS` to an optional output directory. The test starts Vite, Express, and the browser locally using synthetic database observations.
 
 ## Documentation
+
+- [V1 security and regression verification](docs/security-verification.md)
 
 - [Roadmap](docs/roadmap.md)
 - [Architecture](docs/architecture.md)

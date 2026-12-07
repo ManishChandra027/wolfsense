@@ -29,4 +29,5 @@ export const passwordResetPolicy = {
   resetTokenSeconds: 10 * 60,
   resetTokenBytes: 32,
   minimumForgotResponseMs: 250,
+  maxConcurrentDeliveries: 8,
 };

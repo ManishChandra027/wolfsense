@@ -1,7 +1,7 @@
 import { getPool } from '../db/index.js';
 
-export async function updateFullName(userId, fullName) {
-  const { rows: [user] } = await getPool().query(
+export async function updateFullName(client, userId, fullName) {
+  const { rows: [user] } = await client.query(
     `UPDATE public.users SET full_name = $2, updated_at = clock_timestamp() WHERE id = $1
      RETURNING id, full_name AS "fullName", email, (email_verified_at IS NOT NULL) AS "isEmailVerified"`,
     [userId, fullName],

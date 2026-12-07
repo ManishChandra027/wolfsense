@@ -16,7 +16,8 @@ import { signAccessToken } from '../src/utils/token.js';
 
 const name = 'wolfsense_monitor_scheduler_test';
 const dbUrl = new URL(env.DATABASE_URL);
-assert.ok(env.NODE_ENV === 'test' && env.MONITOR_EXECUTION_ENABLED && env.MONITOR_SCHEDULER_ENABLED &&
+const childFixture = process.argv.includes('--server-fixture');
+assert.ok(env.NODE_ENV === 'test' && env.MONITOR_EXECUTION_ENABLED && (env.MONITOR_SCHEDULER_ENABLED || childFixture) &&
   dbUrl.hostname === '127.0.0.1' && dbUrl.pathname === '/' + name && dbUrl.port && !dbUrl.search && !dbUrl.hash &&
   dbUrl.port === process.env.WOLFSENSE_SCHEDULER_TEST_PORT, 'Use the explicitly identified enabled disposable test database.');
 
@@ -36,7 +37,7 @@ const hooks = registerHooks({
   },
 });
 
-if (process.argv.includes('--server-fixture')) {
+if (childFixture) {
   globalThis.wolfSenseSchedulerFixture = async (url, { signal }) => {
     process.send({ type: 'engine' });
     if (!url.endsWith('/shutdown')) return observation();
@@ -111,13 +112,14 @@ async function verify() {
   const dueSoon = ({ id }) => db.query("UPDATE public.monitors SET next_check_at = clock_timestamp() - INTERVAL '5 days' WHERE id = $1", [id]);
   const park = () => db.query("UPDATE public.monitors SET next_check_at = clock_timestamp() + INTERVAL '1 day' WHERE is_active");
 
-  async function startServer() {
+  async function startServer({ automatic = true } = {}) {
     const portProbe = createServer().listen(0, '127.0.0.1');
     await once(portProbe, 'listening');
     const { port } = portProbe.address();
     await new Promise((resolve) => portProbe.close(resolve));
     const child = fork(fileURLToPath(import.meta.url), ['--server-fixture'], {
-      cwd: serverDir, env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      cwd: serverDir, env: { ...process.env, PORT: String(port), MONITOR_SCHEDULER_ENABLED: String(automatic) },
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });
     children.add(child);
     const messages = [];
@@ -132,7 +134,7 @@ async function verify() {
         return false;
       }
     }, 'The child HTTP server did not listen.');
-    return { child, messages, exit };
+    return { child, messages, exit, port };
   }
 
   async function stopServer({ child, exit }) {
@@ -185,7 +187,9 @@ async function verify() {
     assert.deepEqual(await listDueMonitorIds(20, [lower.id]), [higher.id, active.id]);
     for (const excluded of [paused, futureItem, unverifiedItem]) assert.equal(await reserveDueMonitor(excluded.id), undefined);
     const before = await config(lower);
+    const reservationStart = performance.now();
     const reserved = await Promise.all([reserveDueMonitor(lower.id), reserveDueMonitor(lower.id)]);
+    const reservationMs = performance.now() - reservationStart;
     assert.equal(reserved.filter(Boolean).length, 1);
     assert.equal(reserved.find(Boolean).targetUrl, lower.url);
     assert.equal((await config(lower)).updated, before.updated);
@@ -253,7 +257,9 @@ async function verify() {
       (monitor_id, target_revision, source, outcome, status_code, response_time_ms, duration_ms, checked_at)
       SELECT $1, 1 + (n % 2), CASE WHEN n % 2 = 0 THEN 'MANUAL' ELSE 'SCHEDULED' END,
         'UP', 200, 1, 1, clock_timestamp() - INTERVAL '31 days' FROM generate_series(1,1002) n`, [good.id]);
+    const cleanupStart = performance.now();
     assert.equal(await deleteExpiredMonitorChecks(30, 1000), 1000);
+    const cleanupMs = performance.now() - cleanupStart;
     assert.equal((await history(good)).length, 3);
     assert.equal(await deleteExpiredMonitorChecks(30, 1000), 2);
     assert.deepEqual(await history(good), [{ source: 'SCHEDULED', target_revision: 1 }]);
@@ -278,6 +284,25 @@ async function verify() {
     assert.deepEqual(secondServer.messages, ['engine', 'cancelled']);
     assert.equal((await config(childMonitor)).next, next);
     assert.deepEqual(await history(restart), []);
+
+    stage = 'manual-only server cleans expired observations and keeps scheduled dispatch disabled';
+    const manualOnly = await seed(owner, 'manual-only', { schedule: past });
+    await db.query(`INSERT INTO public.monitor_checks
+      (monitor_id, target_revision, source, outcome, status_code, response_time_ms, duration_ms, checked_at)
+      VALUES ($1, 1, 'MANUAL', 'UP', 200, 1, 1, clock_timestamp() - INTERVAL '31 days')`, [manualOnly.id]);
+    const manualServer = await startServer({ automatic: false });
+    await until(async () => (await history(manualOnly)).length === 0, 'Manual-only cleanup did not remove the expired sample.');
+    const checked = await fetch('http://127.0.0.1:' + manualServer.port + '/api/v1/monitors/' + manualOnly.id + '/checks', {
+      method: 'POST', headers: { Cookie: auth, 'X-CSRF-Protection': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attemptId: randomUUID() }),
+    });
+    assert.equal(checked.status, 201);
+    await checked.text();
+    await stopServer(manualServer);
+    assert.deepEqual(await history(manualOnly), [{ source: 'MANUAL', target_revision: 1 }]);
+    assert.deepEqual(manualServer.messages, ['engine']);
+    console.log('Scheduler round trips: two concurrent reservations ' + reservationMs.toFixed(2) +
+      ' ms, deletion of a 1,000-row batch ' + cleanupMs.toFixed(2) + ' ms.');
 
     stage = 'scheduler rollback and reapplication preservation';
     const snapshot = () => rows(`SELECT to_jsonb(m) - 'next_check_at' AS config FROM public.monitors m ORDER BY id`);

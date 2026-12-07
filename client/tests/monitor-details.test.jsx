@@ -26,7 +26,7 @@ const detailsRoute = '/dashboard/monitors/';
 const owner = { id: 'owner-a', fullName: 'Owner', email: 'owner@example.test', isEmailVerified: true };
 const other = { ...owner, id: 'owner-b' };
 const now = '2026-12-06T12:30:00.000Z';
-const original = { id, name: 'Checkout API', targetUrl: 'https://example.com/ready', intervalSeconds: 300,
+const original = { id, name: 'Checkout API', targetUrl: 'https://example.com/ready', intervalSeconds: 300, targetRevision: 1,
   isActive: true, createdAt: now, updatedAt: now };
 const empty = { totalChecks: 0, upChecks: 0, downChecks: 0, unknownChecks: 0,
   uptimePercentage: null, averageResponseTimeMs: null, responseSampleCount: 0 };
@@ -44,7 +44,7 @@ function isHistory({ method, url }) {
 }
 
 function historyPage(range = '24h', checks = [], nextCursor = null) {
-  return { range, checks, from: '2026-12-05T12:30:00.000000Z', to: '2026-12-06T12:30:00.000000Z',
+  return { range, checks, targetRevision: saved.targetRevision, from: '2026-12-05T12:30:00.000000Z', to: '2026-12-06T12:30:00.000000Z',
     pagination: { limit: 20, hasMore: nextCursor !== null, nextCursor } };
 }
 
@@ -62,7 +62,7 @@ function fixture(range = '24h', outcome = latest, monitor = saved) {
     averageResponseTimeMs: latestResponseTimeMs, responseSampleCount: Number(latestStatusCode !== null) };
   return {
     range, bucketInterval: range === '24h' ? '1h' : '1d', from: '2026-12-05T12:30:00.000Z', to: now,
-    monitor: { id: monitor.id, name: monitor.name, isActive: monitor.isActive,
+    monitor: { id: monitor.id, name: monitor.name, isActive: monitor.isActive, targetRevision: monitor.targetRevision,
       latestOutcome: checked ? outcome : null, latestCheckAt: checked ? now : null,
       latestStatusCode, latestResponseTimeMs, latestFailureCode },
     summary: { ...measures, manualChecks: 0, scheduledChecks: measures.totalChecks },
@@ -415,6 +415,28 @@ it('suppresses inconsistent snapshots until both are deliberately refreshed', as
   expect(await screen.findByRole('heading', { name: changed.name })).toBeVisible();
   expect(await screen.findByText('UP', { exact: true, selector: 'span' })).toBeVisible();
   expect(button('Resume')).toBeEnabled();
+});
+
+it('hides mismatched target-only observations in both panels and refreshes them once on request', async () => {
+  const newer = { ...saved, targetRevision: 3 };
+  let configurationReads = 0;
+  handle = (config) => {
+    if (config.url === statsPath) return fixture(config.params.range, 'DOWN', newer);
+    configurationReads += 1;
+    return { monitor: configurationReads === 1 ? saved : newer };
+  };
+  handleHistory = ({ params }) => ({ ...historyPage(params.range, [historyRow(1)]), targetRevision: 3 });
+  open();
+  await screen.findByText(/saved target and history disagree/i);
+  expect(await screen.findByText(/configuration and statistics disagree/i)).toBeVisible();
+  expect(screen.queryByText('DOWN', { selector: 'span' })).not.toBeInTheDocument();
+  expect(historySection().queryByRole('table')).not.toBeInTheDocument();
+  fireEvent.click(button('Refresh history'));
+  expect(await screen.findByText('DOWN', { selector: 'span' })).toBeVisible();
+  expect(await historySection().findByRole('table')).toBeInTheDocument();
+  expect(configurationReads).toBe(2);
+  expect(statistics()).toHaveLength(2);
+  expect(historyRequests()).toHaveLength(2);
 });
 
 it('keeps the deadline through configuration reloads and defers a mutation refresh without polling', async () => {

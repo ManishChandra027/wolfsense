@@ -5,6 +5,7 @@ import { findOwnerMonitorCheckSnapshot } from '../repositories/monitor.repositor
 import { ApiError } from '../utils/ApiError.js';
 import { checkMonitorTarget } from './health-check.service.js';
 import { recordMonitorCheck } from './monitor-check.service.js';
+import { monitorRetentionReady } from './monitor-retention.service.js';
 import { acquireMonitorExecution, isMonitorExecuting, monitorExecutionSignal } from './monitor-execution.service.js';
 
 const activeAccounts = new Set();
@@ -12,6 +13,7 @@ const activeAttempts = new Set();
 const cooldowns = new Map();
 
 const unavailable = () => new ApiError(503, 'Manual monitor checks are unavailable.', 'MONITOR_EXECUTION_DISABLED');
+const maintenance = () => new ApiError(503, 'Monitoring history maintenance is temporarily unavailable.', 'MONITOR_RETENTION_UNAVAILABLE');
 const busy = () => new ApiError(503, 'Manual check capacity is busy. Try again shortly.', 'MONITOR_CHECK_BUSY');
 const cancelled = () => new ApiError(503, 'The manual check was cancelled.', 'MONITOR_CHECK_CANCELLED');
 const notFound = () => new ApiError(404, 'Monitor not found.', 'MONITOR_NOT_FOUND');
@@ -31,6 +33,7 @@ export async function runManualCheck(userId, monitorId, attemptId, clientSignal)
   const existing = await findOwnerManualCheck(userId, monitorId, attemptId);
   if (existing) return { check: existing, created: false };
   if (!env.MONITOR_EXECUTION_ENABLED || monitorExecutionSignal.aborted) throw unavailable();
+  if (!monitorRetentionReady()) throw maintenance();
   if (signal.aborted) throw cancelled();
   if (!initial.isActive) throw paused();
 
@@ -67,6 +70,7 @@ export async function runManualCheck(userId, monitorId, attemptId, clientSignal)
     const result = await checkMonitorTarget(snapshot.targetUrl, { signal });
     if (signal.aborted || result.failureCode === 'CHECK_CANCELLED') throw cancelled();
     if (result.failureCode === 'ENGINE_BUSY') throw busy();
+    if (!monitorRetentionReady()) throw maintenance();
     completed = true;
 
     const saved = await recordMonitorCheck(snapshot, result, 'MANUAL', attemptId);
@@ -76,6 +80,7 @@ export async function runManualCheck(userId, monitorId, attemptId, clientSignal)
     }
     if (saved.reason === 'MONITOR_NOT_FOUND') throw notFound();
     if (saved.reason === 'MONITOR_PAUSED') throw paused();
+    if (saved.reason === 'RETENTION_UNAVAILABLE') throw maintenance();
     if (saved.reason === 'TARGET_CHANGED') {
       throw new ApiError(409, 'The monitor target changed during the check.', 'MONITOR_TARGET_CHANGED');
     }

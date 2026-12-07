@@ -248,12 +248,18 @@ it('shares the read limit between detail and list without consuming creation cap
 });
 
 it('bounds peer and process reads before authentication and ignores forwarded addresses', async () => {
-  for (let i = 0; i < 300; i += 1) await get(path, null).expect(401);
+  async function exhaust(count) {
+    // Keep the exact request count while avoiding hundreds of serial socket setups.
+    for (let i = 0; i < count; i += 20) {
+      await Promise.all(Array.from({ length: Math.min(count - i, 20) }, () => get(path, null).expect(401)));
+    }
+  }
+  await exhaust(300);
   const peer = await get(`${path}/${monitor.id}`, null).set('X-Forwarded-For', '192.0.2.10').expect(429);
   readError(peer, 'RATE_LIMITED', detailPattern);
   expect(Number(peer.headers['retry-after'])).toBeGreaterThan(0);
   await monitorReadLimits.ip.resetKey('127.0.0.1');
-  for (let i = 301; i < 600; i += 1) await get(path, null).expect(401);
+  await exhaust(299);
   await monitorReadLimits.ip.resetKey('127.0.0.1');
   readError(await get(path, null).expect(429), 'RATE_LIMITED');
   expect(query).not.toHaveBeenCalled();

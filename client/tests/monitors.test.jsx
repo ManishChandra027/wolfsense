@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { AxiosError } from 'axios';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import App from '../src/App.jsx';
 import { store } from '../src/app/store.js';
 import ThemeProvider from '../src/context/ThemeProvider.jsx';
@@ -13,7 +13,7 @@ import { monitorSchema } from '../src/validations/monitor.validation.js';
 
 const account = { id: 'owner-a', fullName: 'Test Owner', email: 'owner@example.test', isEmailVerified: true };
 const other = { ...account, id: 'owner-b' };
-const first = { id: '00000000-0000-4000-8000-000000000001', name: 'First API', targetUrl: 'https://example.com/ready',
+const first = { id: '00000000-0000-4000-8000-000000000001', name: 'First API', targetUrl: 'https://example.com/ready', targetRevision: 1,
   intervalSeconds: 300, isActive: true, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
 const second = { ...first, id: '00000000-0000-4000-8000-000000000002', name: 'Second API', isActive: false };
 const route = '/dashboard/monitors';
@@ -36,6 +36,11 @@ function reject(config, status, code, message, headers = {}) {
 function open(url = route) {
   render(<Provider store={store}><ThemeProvider><MemoryRouter initialEntries={[url]}><App /></MemoryRouter></ThemeProvider></Provider>);
 }
+
+beforeAll(async () => {
+  // The deferred adapter controls the loading test, independently of Vite's cold imports.
+  await Promise.all([import('../src/pages/Monitors.jsx'), import('../src/pages/MonitorDetails.jsx')]);
+});
 
 beforeEach(() => {
   calls = [];

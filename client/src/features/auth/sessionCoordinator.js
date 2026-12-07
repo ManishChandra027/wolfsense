@@ -178,7 +178,8 @@ async function changeSession(work, action, expectedUser = null) {
             throw stale();
           }
         } catch (error) {
-          if (!isRejection(normalizeApiError(error))) throw error;
+          if (isRejection(normalizeApiError(error)) && observed === generation) store.dispatch(sessionEnded());
+          throw error;
         }
       }
       if (observed !== generation) throw stale();
@@ -201,7 +202,14 @@ async function changeSession(work, action, expectedUser = null) {
 }
 
 export const signIn = (values) => changeSession(() => auth.login(values), ({ user }) => sessionAuthenticated(user));
-export const signOut = () => changeSession(auth.logout, sessionEnded, currentUser());
+export function signOut() {
+  const user = currentUser();
+  if (!user) return Promise.reject(stale());
+  if (!locks()?.request) {
+    return Promise.reject(failure('SESSION_LOCK_UNAVAILABLE', 'Account sign-out requires a browser with Web Locks.'));
+  }
+  return changeSession(auth.logout, sessionEnded, user);
+}
 export const submitPasswordReset = (values) => changeSession(() => auth.resetPassword(values), sessionEnded);
 export const exchangeResetOtp = (values) => withSessionLock(() => auth.verifyResetOtp(values));
 

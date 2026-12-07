@@ -55,7 +55,7 @@ it('requires authentication and verification and uses no-store even on errors', 
 
 it('distinguishes an empty owned page from missing and foreign monitors', async () => {
   const response = await get().expect(200).expect('Cache-Control', 'no-store');
-  expect(response.body.data).toEqual({ checks: [], pagination: { limit: 20, hasMore: false, nextCursor: null }, range: '24h', from, to });
+  expect(response.body.data).toEqual({ checks: [], pagination: { limit: 20, hasMore: false, nextCursor: null }, targetRevision: 2, range: '24h', from, to });
   expect(response.headers['x-request-id']).toBeTruthy();
   const foreign = await get('', randomUUID()).expect(404);
   const missing = await get('', owner, '/api/v1/monitors/' + randomUUID() + '/checks').expect(404);

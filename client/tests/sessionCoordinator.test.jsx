@@ -174,6 +174,22 @@ it('ignores a stale restoration when logout has started and preserves session on
   expect(store.getState().auth.user).toEqual(user);
 });
 
+it.each(['AUTH_REQUIRED', 'ACCESS_TOKEN_EXPIRED', 'SESSION_INVALID'])('requires confirmation before remote sign-out (%s)', async (code) => {
+  store.dispatch(sessionAuthenticated(user));
+  auth.getMe.mockRejectedValueOnce(failure(code));
+  await expect(session.signOut()).rejects.toMatchObject({ publicError: { code } });
+  expect(auth.logout).not.toHaveBeenCalled();
+  expect(auth.refresh).not.toHaveBeenCalled();
+  expect(store.getState().auth.status).toBe('unauthenticated');
+});
+
+it('does not send remote sign-out without browser coordination', async () => {
+  store.dispatch(sessionAuthenticated(user));
+  vi.stubGlobal('navigator', {});
+  await expect(session.signOut()).rejects.toMatchObject({ publicError: { code: 'SESSION_LOCK_UNAVAILABLE' } });
+  expect(auth.logout).not.toHaveBeenCalled();
+});
+
 it('treats a broadcast only as a prompt to confirm the session from the server', async () => {
   const broadcast = { close: vi.fn(), postMessage: vi.fn() };
   vi.stubGlobal('BroadcastChannel', function () { return broadcast; });

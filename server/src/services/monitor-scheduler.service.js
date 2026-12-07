@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { monitorCheckFailures, monitorPolicy } from '../config/monitor.js';
-import { deleteExpiredMonitorChecks } from '../repositories/monitor-check.repository.js';
 import { listDueMonitorIds, reserveDueMonitor, verifyMonitorScheduleSchema } from '../repositories/monitor.repository.js';
 import { checkMonitorTarget } from './health-check.service.js';
 import { recordMonitorCheck } from './monitor-check.service.js';
+import { monitorRetentionReady, runMonitorRetentionIfDue, startMonitorRetention, stopMonitorRetention } from './monitor-retention.service.js';
 import {
   acquireMonitorExecution, availableMonitorSlots, executingMonitorIds, monitorExecutionSignal,
 } from './monitor-execution.service.js';
@@ -34,24 +34,14 @@ async function executeScheduledCheck(monitorId, signal) {
 
 async function poll(state) {
   const { signal, checks } = state;
-  const { candidateLimit, retentionMs, retentionDays, retentionBatchSize } = monitorPolicy.scheduler;
+  const { candidateLimit } = monitorPolicy.scheduler;
   if (!state.schemaReady) {
     await verifyMonitorScheduleSchema();
     state.schemaReady = true;
   }
   if (signal.aborted) return;
-  if (performance.now() >= state.nextRetentionAt) {
-    try {
-      await deleteExpiredMonitorChecks(retentionDays, retentionBatchSize);
-      state.retentionReady = true;
-    } catch {
-      state.retentionReady = false;
-      logger.warn({ event: 'retention_cleanup_failed' }, 'Scheduled checks paused until retention succeeds');
-    } finally {
-      state.nextRetentionAt = performance.now() + retentionMs;
-    }
-  }
-  if (signal.aborted || !state.retentionReady || availableMonitorSlots('SCHEDULED') <= 0) return;
+  await runMonitorRetentionIfDue();
+  if (signal.aborted || !monitorRetentionReady() || availableMonitorSlots('SCHEDULED') <= 0) return;
 
   const due = await listDueMonitorIds(candidateLimit, executingMonitorIds());
   for (const id of due) {
@@ -86,9 +76,8 @@ export function startMonitorScheduler() {
     signal: AbortSignal.any([controller.signal, monitorExecutionSignal]),
     checks: new Set(),
     schemaReady: false,
-    retentionReady: false,
-    nextRetentionAt: 0,
   };
+  startMonitorRetention();
   logger.info({ event: 'scheduler_started' }, 'Monitor scheduler started');
   schedulePoll(scheduler, 0);
 }
@@ -102,6 +91,7 @@ export async function stopMonitorScheduler() {
     state.stop = (async () => {
       await state.poll;
       await Promise.all(state.checks);
+      await stopMonitorRetention();
       scheduler = undefined;
       logger.info({ event: 'scheduler_stopped' }, 'Monitor scheduler stopped');
     })();

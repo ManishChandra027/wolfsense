@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { AxiosError } from 'axios';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import App from '../src/App.jsx';
 import { store } from '../src/app/store.js';
 import ThemeProvider from '../src/context/ThemeProvider.jsx';
@@ -29,6 +29,11 @@ function open(path, action = sessionEnded()) {
   render(<Provider store={store}><ThemeProvider><MemoryRouter initialEntries={[path]}><App /></MemoryRouter></ThemeProvider></Provider>);
 }
 
+beforeAll(async () => {
+  // Feature assertions should not race the first Vite transform of the lazy route.
+  await import('../src/pages/Signup.jsx');
+});
+
 beforeEach(() => {
   localStorage.clear();
   calls = [];
@@ -51,6 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   api.defaults.adapter = originalAdapter;
   localStorage.clear();
 });
@@ -212,6 +218,7 @@ it.each([true, false])('submits reset directly and handles the backend result, s
 });
 
 it('leaves the verified page and session available after failed logout, then allows a retry', async () => {
+  vi.stubGlobal('navigator', { locks: { request: (_name, _options, work) => Promise.resolve().then(work) } });
   handlers['/auth/logout'] = () => rejected(500, 'INTERNAL_SERVER_ERROR', 'Internal server error');
   open('/dashboard', sessionAuthenticated(verified));
   await heading('Overview');

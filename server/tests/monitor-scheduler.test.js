@@ -11,6 +11,7 @@ import { checkMonitorTarget } from '../src/services/health-check.service.js';
 import { runManualCheck } from '../src/services/manual-check.service.js';
 import { executingMonitorIds } from '../src/services/monitor-execution.service.js';
 import { startMonitorScheduler, stopMonitorScheduler } from '../src/services/monitor-scheduler.service.js';
+import { monitorRetentionReady, startMonitorRetention, stopMonitorRetention } from '../src/services/monitor-retention.service.js';
 import { recordMonitorCheck } from '../src/services/monitor-check.service.js';
 
 vi.mock('../src/config/env.js', () => ({ env: {} }));
@@ -60,7 +61,29 @@ afterEach(async () => {
   const stop = stopMonitorScheduler();
   for (const work of pending) work.resolve();
   await stop;
+  await stopMonitorRetention();
   vi.useRealTimers();
+});
+
+it('runs one bounded retention timer in manual-only mode and gates new observations until recovery', async () => {
+  env.MONITOR_SCHEDULER_ENABLED = false;
+  const cleanup = deferred();
+  vi.mocked(deleteExpiredMonitorChecks).mockReturnValueOnce(cleanup.promise).mockRejectedValueOnce(new Error('private'))
+    .mockResolvedValueOnce(0);
+  startMonitorRetention({ standalone: true });
+  startMonitorRetention({ standalone: true });
+  await vi.advanceTimersByTimeAsync(policy.retentionMs);
+  expect(deleteExpiredMonitorChecks).toHaveBeenCalledExactlyOnceWith(30, 1_000);
+  expect(monitorRetentionReady()).toBe(false);
+  await expect(runManualCheck(item.userId, item.id, randomUUID())).rejects.toMatchObject({ code: 'MONITOR_RETENTION_UNAVAILABLE' });
+  cleanup.resolve(0);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(monitorRetentionReady()).toBe(true);
+  await vi.advanceTimersByTimeAsync(policy.retentionMs);
+  expect(monitorRetentionReady()).toBe(false);
+  expect(checkMonitorTarget).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(policy.retentionMs);
+  expect(monitorRetentionReady()).toBe(true);
 });
 
 it.each([[false, false], [true, false], [false, true]])('keeps the scheduler off with flags %s and %s', async (execution, scheduler) => {
@@ -123,10 +146,15 @@ it('retries unavailable schema and gates dispatch after retention failures', asy
 
 it('excludes a manual check and preserves its cooldown after scheduled work', async () => {
   const manual = deferred();
+  const enteredEngine = deferred();
   const scheduled = snapshot();
-  vi.mocked(checkMonitorTarget).mockReturnValueOnce(manual.promise);
+  vi.mocked(checkMonitorTarget).mockImplementationOnce(() => {
+    enteredEngine.resolve();
+    return manual.promise;
+  });
   vi.mocked(listDueMonitorIds).mockResolvedValueOnce([item.id, scheduled.id]).mockResolvedValueOnce([item.id]);
   const run = runManualCheck(item.userId, item.id, randomUUID());
+  await enteredEngine.promise;
   startMonitorScheduler();
   await vi.advanceTimersByTimeAsync(1);
   expect(listDueMonitorIds).toHaveBeenCalledExactlyOnceWith(20, [item.id]);

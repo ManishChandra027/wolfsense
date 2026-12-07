@@ -31,7 +31,7 @@ function checkCells(check) {
   ];
 }
 
-export default function MonitorCheckHistory({ history }) {
+export default function MonitorCheckHistory({ history, mismatch }) {
   const { data, loading, waiting, failure, notice, hasPrevious } = history;
   const blocked = waiting || loading;
   return (
@@ -50,6 +50,7 @@ export default function MonitorCheckHistory({ history }) {
         ))}
         <Button variant="outline" disabled={blocked} onClick={history.refreshFirst}>{failure ? 'Retry history' : 'Refresh history'}</Button>
       </div>
+      {mismatch && <p role="status" className="text-sm text-secondary-foreground">The saved target and history disagree. Refresh history to reload the snapshots.</p>}
       {notice && <p role="status" className="text-sm text-secondary-foreground">{notice}</p>}
       {loading && <Loader label="Loading check history" />}
       {failure && <AuthError failure={waiting ? failure : { ...failure, retryAfterSeconds: null }} />}
@@ -83,7 +84,7 @@ export default function MonitorCheckHistory({ history }) {
         </>
       )}
       <nav aria-label="Check history pages" className="flex flex-wrap gap-2">
-        <Button variant="outline" disabled={blocked || !hasPrevious} onClick={history.previous}>Previous</Button>
+        <Button variant="outline" disabled={blocked || mismatch || !hasPrevious} onClick={history.previous}>Previous</Button>
         <Button variant="outline" disabled={blocked || !data?.pagination.hasMore} onClick={history.next}>Next</Button>
       </nav>
     </Card>

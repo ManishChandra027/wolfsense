@@ -22,6 +22,7 @@ beforeEach(() => {
   vi.stubEnv('ACCESS_TOKEN_SECRET', testSecret);
   vi.stubEnv('AUTH_TRUSTED_ORIGINS', undefined);
   vi.stubEnv('MONITOR_EXECUTION_ENABLED', undefined);
+  vi.stubEnv('MONITOR_PRODUCTION_EGRESS_CONFIRMED', undefined);
   vi.stubEnv('MONITOR_SCHEDULER_ENABLED', undefined);
   for (const key of Object.keys(exampleMail)) vi.stubEnv(key, undefined);
 });
@@ -106,6 +107,17 @@ it('rejects ambiguous monitor execution settings', async () => {
   vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wolfsense');
   vi.stubEnv('MONITOR_EXECUTION_ENABLED', 'TRUE');
   await expect(import('../src/config/env.js')).rejects.toThrow('Check MONITOR_EXECUTION_ENABLED.');
+});
+
+it.each([false, true])('requires explicit production egress confirmation when checks are enabled (%s)', async (confirmed) => {
+  configureMail();
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wolfsense');
+  vi.stubEnv('AUTH_TRUSTED_ORIGINS', 'https://app.example.test');
+  vi.stubEnv('MONITOR_EXECUTION_ENABLED', 'true');
+  vi.stubEnv('MONITOR_PRODUCTION_EGRESS_CONFIRMED', String(confirmed));
+  if (confirmed) expect((await import('../src/config/env.js')).env.MONITOR_EXECUTION_ENABLED).toBe(true);
+  else await expect(import('../src/config/env.js')).rejects.toThrow('Check MONITOR_PRODUCTION_EGRESS_CONFIRMED.');
 });
 
 it.each([['true', true], ['false', false], [undefined, false]])('validates the scheduler gate %s', async (value, enabled) => {

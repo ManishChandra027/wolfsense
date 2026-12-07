@@ -5,6 +5,7 @@ import { insertMonitorCheck, readOwnerMonitorHistory } from '../repositories/mon
 import { findOwnerMonitorCheckSnapshot } from '../repositories/monitor.repository.js';
 import { ApiError } from '../utils/ApiError.js';
 import { encodeHistoryCursor } from '../utils/monitorHistoryCursor.js';
+import { monitorRetentionReady } from './monitor-retention.service.js';
 
 export async function listMonitorChecks(userId, monitorId, options) {
   const { range, limit, revision, cursor } = options;
@@ -17,7 +18,7 @@ export async function listMonitorChecks(userId, monitorId, options) {
   const checks = rows.slice(0, limit).map(({ check }) => check).filter(Boolean);
   const hasMore = rows.length > limit;
   const nextCursor = hasMore ? encodeHistoryCursor(monitorId, checks.at(-1), options, targetRevision) : null;
-  return { checks, pagination: { limit, hasMore, nextCursor }, range, from, to };
+  return { checks, pagination: { limit, hasMore, nextCursor }, targetRevision, range, from, to };
 }
 
 const sourceSchema = z.enum(['MANUAL', 'SCHEDULED']);
@@ -71,6 +72,7 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId) {
         return discarded('TARGET_CHANGED');
       }
       if (!current.isActive) return discarded('MONITOR_PAUSED');
+      if (!monitorRetentionReady()) return discarded('RETENTION_UNAVAILABLE');
 
       const check = await insertMonitorCheck(client, {
         id: attemptId, monitorId: id, targetRevision, source, result: observation.data,

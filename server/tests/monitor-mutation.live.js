@@ -85,7 +85,7 @@ try {
   const other = await account('mutation-other');
   const [id, raceId] = await seed(owner, 20);
   const [otherId] = await seed(other, 1);
-  const initial = await detail(owner, id);
+  const { targetRevision: initialRevision, ...initial } = await detail(owner, id);
   const unrelated = await detail(other, otherId);
 
   stage = 'partial edits and explicit state';
@@ -102,6 +102,7 @@ try {
     assert.deepEqual(result.body.data.monitor, { ...interval.body.data.monitor, isActive, updatedAt: result.body.data.monitor.updatedAt });
     const paused = await api('get', owner).query({ isActive: 'false', limit: 20 }).expect(200);
     assert.equal(paused.body.data.monitors.some((item) => item.id === id), !isActive);
+    assert.equal((await detail(owner, id)).targetRevision, initialRevision);
   }
   const first = await api('get', owner).query({ limit: 10 }).expect(200);
   const second = await api('get', owner).query({ limit: 10, cursor: first.body.data.pagination.nextCursor }).expect(200);
@@ -114,7 +115,7 @@ try {
   assert.equal(canonical.targetUrl, 'https://example.com/ready?a=1');
   assert.equal((await api('patch', owner, id).send({ targetUrl: 'https://unsafe.example.com/' }).expect(400)).body.code,
     'MONITOR_TARGET_NOT_ALLOWED');
-  assert.deepEqual(await detail(owner, id), canonical);
+  assert.deepEqual(await detail(owner, id), { ...canonical, targetRevision: initialRevision + 1 });
   const checksBefore = dnsCalls;
   for (const targetId of [otherId, '00000000-0000-4000-8000-000000000099']) {
     const missing = await api('patch', owner, targetId).send({ targetUrl: 'https://example.com/' }).expect(404);
@@ -140,7 +141,8 @@ try {
   }
   assert.ok((await updates).every((result) => result.status === 'fulfilled'));
   const merged = await detail(owner, id);
-  assert.deepEqual(merged, { ...canonical, name: 'Concurrent name', intervalSeconds: 1800, updatedAt: merged.updatedAt });
+  assert.deepEqual(merged, { ...canonical, targetRevision: initialRevision + 1,
+    name: 'Concurrent name', intervalSeconds: 1800, updatedAt: merged.updatedAt });
 
   stage = 'deletion during DNS and quota release';
   assert.equal((await api('post', owner).send({ name: 'Replacement', targetUrl: 'https://example.com/' }).expect(409)).body.code,

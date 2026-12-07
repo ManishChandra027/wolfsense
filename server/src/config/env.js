@@ -18,6 +18,7 @@ const envSchema = baseEnvSchema.extend({
   ACCESS_TOKEN_SECRET: secretSchema,
   MONITOR_EXECUTION_ENABLED: monitoringFlag,
   MONITOR_SCHEDULER_ENABLED: monitoringFlag,
+  MONITOR_PRODUCTION_EGRESS_CONFIRMED: monitoringFlag,
   AUTH_TRUSTED_ORIGINS: z.string()
     .transform((value) => value.split(',').map((origin) => origin.trim()))
     .pipe(z.array(z.string().refine(isHttpOrigin)).min(1))
@@ -31,6 +32,9 @@ const envSchema = baseEnvSchema.extend({
   SMTP_FROM: z.email().max(254).optional(),
   OTP_HMAC_SECRET: secretSchema.optional(),
 }).superRefine((config, context) => {
+  if (config.NODE_ENV === 'production' && config.MONITOR_EXECUTION_ENABLED && !config.MONITOR_PRODUCTION_EGRESS_CONFIRMED) {
+    context.addIssue({ code: 'custom', path: ['MONITOR_PRODUCTION_EGRESS_CONFIRMED'] });
+  }
   if (config.NODE_ENV === 'production' &&
       (!config.AUTH_TRUSTED_ORIGINS || config.AUTH_TRUSTED_ORIGINS.some((origin) => !origin.startsWith('https://')))) {
     context.addIssue({ code: 'custom', path: ['AUTH_TRUSTED_ORIGINS'] });

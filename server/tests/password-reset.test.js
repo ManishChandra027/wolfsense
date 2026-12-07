@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import app from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { forgotPasswordLimits, resetOtpLimits, resetPasswordLimits } from '../src/middleware/auth-rate-limit.middleware.js';
+import { drainPasswordResetDeliveries } from '../src/services/password-reset.service.js';
 import { hashOtp } from '../src/utils/otp.js';
 import { hashPassword, verifyPassword } from '../src/utils/password.js';
 import { createRefreshToken, createResetToken } from '../src/utils/token.js';
@@ -158,6 +159,19 @@ it('returns uniform 503 before any lookup when email service is globally unavail
     expect(poolQuery).not.toHaveBeenCalled();
   } finally {
     env.SMTP_HOST = host;
+  }
+});
+
+it('returns the generic recovery response while configured delivery is still pending', async () => {
+  const delivery = Promise.withResolvers();
+  sendMail.mockReturnValueOnce(delivery.promise);
+  try {
+    const [known, unknown] = await Promise.all([forgot().expect(202), forgot(otherEmail).expect(202)]);
+    expect(known.body).toEqual(unknown.body);
+    expect(sendMail).toHaveBeenCalledOnce();
+  } finally {
+    delivery.resolve({ accepted: [user.email] });
+    await drainPasswordResetDeliveries();
   }
 });
 

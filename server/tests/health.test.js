@@ -30,6 +30,10 @@ describe('WolfSense API', () => {
       .expect('Content-Type', /json/);
 
     expect(response.headers).not.toHaveProperty('x-powered-by');
+    expect(response.headers).toMatchObject({
+      'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    });
     expect(response.body).toEqual({
       success: true,
       message: 'WolfSense API is healthy',

@@ -6,7 +6,7 @@ import { closeDatabasePool, verifyDatabaseConnection } from '../src/db/index.js'
 import { stopMonitorExecutions } from '../src/services/monitor-execution.service.js';
 import { startMonitorScheduler, stopMonitorScheduler } from '../src/services/monitor-scheduler.service.js';
 
-vi.mock('../src/config/env.js', () => ({ env: { PORT: 5000 } }));
+vi.mock('../src/config/env.js', () => ({ env: { PORT: 5000, MONITOR_EXECUTION_ENABLED: true, MONITOR_SCHEDULER_ENABLED: true } }));
 vi.mock('../src/config/logger.js', () => ({
   logger: { info: vi.fn(), error: vi.fn(), fatal: vi.fn() },
 }));

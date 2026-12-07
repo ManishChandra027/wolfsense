@@ -61,8 +61,8 @@ export async function getDashboardStats(userId, range) {
 export async function getMonitorStats(userId, monitorId, range) {
   const { monitors: [row], ...window } = await readWindow(userId, monitorId, range);
   if (!row) throw new ApiError(404, 'Monitor not found.', 'MONITOR_NOT_FOUND');
-  const { id, name, isActive, latestOutcome, latestCheckAt, latestStatusCode, latestResponseTimeMs, latestFailureCode } = row;
+  const { id, name, isActive, targetRevision, latestOutcome, latestCheckAt, latestStatusCode, latestResponseTimeMs, latestFailureCode } = row;
   return { ...window, monitor: {
-    id, name, isActive, latestOutcome, latestCheckAt, latestStatusCode, latestResponseTimeMs, latestFailureCode,
+    id, name, isActive, targetRevision, latestOutcome, latestCheckAt, latestStatusCode, latestResponseTimeMs, latestFailureCode,
   } };
 }

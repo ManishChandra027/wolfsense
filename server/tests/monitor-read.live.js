@@ -111,7 +111,7 @@ try {
   const detail = await get(owner, `/${second}`).expect(200);
   assert.equal(detail.headers['cache-control'], 'no-store');
   assert.deepEqual(detail.body.data.monitor, {
-    id: second, name: 'Shared configuration', targetUrl: storedUrl, intervalSeconds: 300, isActive: true,
+    id: second, name: 'Shared configuration', targetUrl: storedUrl, intervalSeconds: 300, isActive: true, targetRevision: 1,
     createdAt: '2026-12-01T00:00:00.123Z', updatedAt: '2026-12-01T00:00:00.123Z',
   });
   for (const id of [otherOlder, '00000000-0000-4000-8000-000000000099']) {

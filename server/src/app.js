@@ -12,6 +12,15 @@ const apiPrefix = '/api/v1';
 
 app.disable('x-powered-by');
 app.use(requestLogger);
+app.use(apiPrefix, (_request, response, next) => {
+  response.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+  });
+  next();
+});
 app.use([`${apiPrefix}/auth`, `${apiPrefix}/monitors`], (_request, response, next) => {
   response.set('Cache-Control', 'no-store');
   next();

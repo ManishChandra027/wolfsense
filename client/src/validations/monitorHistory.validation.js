@@ -3,6 +3,7 @@ import { dashboardRanges, isStoredCheck, storedCheckFields } from './monitorStat
 
 const exactUtc = z.iso.datetime({ precision: 6 });
 const historyPage = z.strictObject({
+  targetRevision: z.int32().positive(),
   checks: z.array(z.strictObject({ ...storedCheckFields, checkedAt: exactUtc, source: z.enum(['MANUAL', 'SCHEDULED']) })
     .refine(isStoredCheck)).max(50),
   pagination: z.strictObject({

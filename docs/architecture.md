@@ -144,7 +144,7 @@ The primary key rejects repeat attempt UUIDs without replacing existing results.
 
 The history index `(monitor_id, checked_at DESC, id DESC)` supports all-revision paging and latest-check queries with UUID tie-breaking. It also supports cascades by its monitor prefix. The current-target index `(monitor_id, target_revision, checked_at DESC, id DESC)` adds the revision prefix for current-target time-window queries without scanning older revisions. The separate history index preserves chronological ordering across revision boundaries. Future pagination must preserve microseconds. Future uptime is the sample-based `UP / (UP + DOWN) × 100` for the current revision, with `UNKNOWN` counted separately and availability reported as unavailable when the denominator is zero.
 
-The raw retention window is 30 days when automatic monitoring operates. At 60, 300, 900, 1,800, and 3,600 seconds, a continuously checked monitor can produce roughly 43,200, 8,640, 2,880, 1,440, and 720 scheduled rows per 30 days, respectively, plus manual observations. Twenty one-minute monitors can produce roughly 864,000 scheduled rows per account in that window.
+The raw retention window is 30 days when monitoring execution is enabled. At 60, 300, 900, 1,800, and 3,600 seconds, a continuously checked monitor can produce roughly 43,200, 8,640, 2,880, 1,440, and 720 scheduled rows per 30 days, respectively, plus manual observations. Twenty one-minute monitors can produce roughly 864,000 scheduled rows per account in that window.
 
 ## Manual health-check execution
 
@@ -181,7 +181,7 @@ The shared coordinator allows one execution per monitor, five scheduled executio
 
 This is single-process, best-effort, start-to-start scheduling. A crash after reservation, saturated capacity, cancellation, or a storage failure can leave a missing observation. Restart uses the saved due times. An overdue monitor gets one reservation and moves forward from current time, without per-interval catch-up. Intervals can slip under load. Multiple monitoring application processes are outside the supported V1 deployment.
 
-Retention uses the database clock and an indexed CTE to select up to 1,000 oldest rows older than 30 days, with UUID ties broken deterministically. `FOR UPDATE SKIP LOCKED` leaves rows under concurrent change for later passes. The single polling loop prevents overlapping cleanup. After a maintenance error, dispatch waits for the next successful cleanup, approximately one minute later. Existing checks can finish. Expiration is bounded and eventual, and manual result lookup can return 404 after a row expires.
+Retention uses the database clock and an indexed CTE to select up to 1,000 oldest rows older than 30 days, with UUID ties broken deterministically. `FOR UPDATE SKIP LOCKED` leaves rows under concurrent change for later passes. Manual-only mode owns one maintenance timer and automatic mode drives the same nonoverlapping cleanup from the scheduler. New dispatch and result persistence pause after a maintenance error until a successful batch. A write already underway can finish. Expiration is bounded and eventual, and manual result lookup can return 404 after a row expires.
 
 The server starts scheduling after listening only when both safety flags are explicitly enabled. Schema changes run through the separate migration CLI. Shutdown clears the scheduler timer, closes both execution paths to new work, cancels active network checks, and waits for polling and already-started persistence before ending the pool. The existing ten-second hard stop still bounds shutdown. Production activation also requires isolated egress, blocks for internal and metadata services and WolfSense-owned infrastructure, trusted DNS, and traffic controls. [Configuration and disposable test instructions](../README.md#automatic-monitoring)
 
@@ -199,7 +199,7 @@ Availability uses the ratio of UP to conclusive checks, excluding UNKNOWN. It me
 
 Raw-history aggregation uses the current V1 quota, retention horizon, and query timeouts. In the local 30-day fixture, PostgreSQL used the current-target index in both plans, also used the expiration index in the dashboard plan, and ran mixed aggregation for the grouping sets. Across six runs per query, the database executor took 141.2–187.3 ms for 20 owned monitors with 201,600 observations, and 5.2–10.1 ms for one monitor with 10,080 observations. The fixture contained 20,160 additional bulk observations for another owner. Measure the plans again as histories grow.
 
-Physical cleanup runs while automatic monitoring is enabled. In manual-only mode, old rows can accumulate even though statistics exclude them. Production needs an operational retention solution for that mode.
+Physical cleanup uses one shared 30-day retention lifecycle in manual-only and automatic modes. A database-time delete removes up to 1,000 rows per pass. The startup gate and cleanup failure gate pause new observations while lookups for committed attempts stay available. Shutdown drains the active cleanup before closing the pool.
 
 ## Login and session creation
 
@@ -239,7 +239,7 @@ The challenge migration leaves the users schema and existing accounts intact. It
 
 ## Password recovery
 
-Recovery uses the existing CSRF middleware, independent process and socket-IP limits, and normalized email limits on the request and exchange routes. The forgot-password response is generic for account-specific outcomes. A 250 ms floor reduces small timing differences, while synchronous SMTP can still create an observable timing gap. A caller can consume recovery quota on a known address, and durable account-wide limits keep that impact time-bounded. [OWASP password recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)
+Recovery uses CSRF protection and separate process, direct-peer, and normalized email limits. A generic response uses a 250 ms floor and does not await account lookup, challenge persistence, or SMTP. Eight in-process slots bound background work, and shutdown waits for admitted jobs within the process shutdown deadline. Shared load can affect timing and an abrupt process exit can interrupt delivery. Durable account-wide quotas still bound OTP issuance and verification attempts. [OWASP password recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)
 
 Issuance and OTP exchange share a `FOR NO KEY UPDATE` lock on the user row. They recheck the account email and use database time. Issuance replaces the outstanding challenge and commits before sending mail. A failed send can invalidate only its original outstanding challenge. OTPs use the existing HMAC key with the `password_reset` purpose and the challenge and user UUIDs. Exchange commits incorrect attempts or atomically marks the OTP verified and records the SHA-256 digest and expiry of an opaque 32-byte credential. The cookie is scoped to the password-reset endpoint and set after commit. Refresh and regular authentication use separate credentials.
 
@@ -251,7 +251,7 @@ The additive migration keeps prior auth tables and data in place. Rollback remov
 
 ## Account settings
 
-Profile updates use the verified authenticated user's ID in a parameterized update and return the same public user shape as `/auth/me`. The browser checks that the returned ID matches the expected account, updates Redux and the dashboard header, and broadcasts the existing session-change signal. The change does not touch session or monitor rows.
+Profile updates lock the verified user and then the initiating session before the parameterized name update. The session is rechecked after waiting for those locks. The browser checks the returned user, updates Redux and the dashboard header, and broadcasts the session-change signal. Remote sign-out also requires a Web Lock and successful access-based account confirmation before the browser sends it.
 
 The password-change service verifies the old Argon2id hash and computes the new hash before starting a transaction. It locks the user row first, using the same row lock as login and recovery. It then locks and rechecks the initiating session and compares the stored hash with the verified snapshot. Password replacement, recovery and email verification invalidation, and account-wide session revocation use the same transaction client. Login's hash recheck rejects a login that verified an old password while the change was in progress. Refresh and logout lock session rows and do not request a user-row lock. Cookie clearing and best-effort email delivery happen after commit.
 
@@ -305,7 +305,7 @@ Summary cards and monitor rows display backend aggregates directly. The latest a
 
 ### Monitor details performance
 
-The detail route keys its local state by account and monitor ID. It loads configuration and individual statistics separately with cancellable reads through the existing monitor session coordinator and browser lock. The statistics schema validates the requested range and monitor identity, the window and chart series, and the allowed combinations of outcome, status, latency, and failure reason. The API provides separate configuration and statistics snapshots. A statistics 404 triggers a configuration refresh. Other statistics failures retain valid configuration controls. A name or activation state mismatch hides the analytics until both snapshots are refreshed. The public contracts cannot establish revision consistency across an external target-only edit.
+The detail route keys its local state by account and monitor ID and loads configuration, statistics, and history separately under the existing session coordinator. Each response identifies the target revision in its own database snapshot. A revision mismatch hides the older or otherwise incompatible panel and offers one user-initiated refresh. A statistics or history 404 triggers a configuration refresh. The separate requests cannot provide an atomic view or detect a target change after the snapshots were read.
 
 The shared range control keeps Retry-After as a deadline in the read hook, including while configuration reloads and the control is temporarily unmounted. A confirmed local change refreshes configuration and statistics and clears the previous manual result. A confirmed manual check or reconciled attempt refreshes statistics and history and retains its separate result. Refreshes initiated by confirmations wait out an active deadline. Analytics reads never execute a check, and the page uses no polling. The Overview and detail routes import the same lazy Recharts panels.
 

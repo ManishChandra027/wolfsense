@@ -37,7 +37,7 @@ export function me(request, response) {
 }
 
 export async function patchProfile(request, response) {
-  const user = await updateProfile(request.auth.userId, request.body.fullName);
+  const user = await updateProfile(request.auth, request.body.fullName);
   response.status(200).json({ success: true, message: 'Profile updated successfully.', data: { user } });
 }
 
@@ -94,8 +94,9 @@ export async function verifyEmail(request, response) {
 }
 
 export async function forgotPassword(request, response) {
-  const event = await requestPasswordReset(request.body.email);
-  if (event) request.log.warn({ event }, 'Password recovery delivery failed');
+  await requestPasswordReset(request.body.email, (event) => {
+    request.log.warn({ event }, 'Password recovery delivery failed');
+  });
 
   response.status(202).json({
     success: true,

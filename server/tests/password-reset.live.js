@@ -37,6 +37,7 @@ nodemailer.createTransport = () => ({
 });
 
 const { default: app } = await import('../src/app.js');
+const { drainPasswordResetDeliveries } = await import('../src/services/password-reset.service.js');
 const oldPassword = 'disposable original password';
 const newPassword = '  disposable replacement 🐺 password  ';
 const api = '/api/v1';
@@ -290,10 +291,12 @@ try {
   let newerToken;
   try {
     assert.equal(await Promise.race([delivery.started.promise.then(() => true), pendingSend.then(() => false)]), true);
+    assert.deepEqual((await pendingSend).body, forgotBody);
     await ageSends(delayed.id);
     newerToken = await recoveryToken(delayed);
   } finally {
     delivery.finish.resolve();
+    await drainPasswordResetDeliveries();
     const result = await pendingSend;
     assert.equal(result.status, 202);
     assert.deepEqual(result.body, forgotBody);

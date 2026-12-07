@@ -73,8 +73,8 @@ function changeTarget(owner, id, targetUrl) {
     .send({ targetUrl }).expect(200);
 }
 
-async function plan(owner, id, revision) {
-  const { text, values } = monitorHistoryQuery(owner.id, id, { range: '30d', revision, limit: 20 });
+async function plan(owner, id, revision, cursor) {
+  const { text, values } = monitorHistoryQuery(owner.id, id, { range: '30d', revision, limit: 20, cursor });
   const { rows } = await db.query('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + text, values);
   const [result] = rows[0]['QUERY PLAN'];
   const indexes = [];
@@ -84,7 +84,7 @@ async function plan(owner, id, revision) {
   }
   visit(result.Plan);
   assert.ok(indexes.includes(revision === 'current' ? 'monitor_checks_current_target_idx' : 'monitor_checks_history_idx'));
-  console.log(revision + ' history plan: ' + result['Execution Time'] + ' ms; ' + indexes.join(', '));
+  console.log(revision + (cursor ? ' deep page' : ' first page') + ' history plan: ' + result['Execution Time'] + ' ms; ' + indexes.join(', '));
 }
 
 async function verifyBrowser(owner, foreign, id) {
@@ -234,6 +234,12 @@ try {
       await db.query('ANALYZE public.monitor_checks');
       await plan(owner, large, 'current');
       await plan(owner, large, 'all');
+      // Fixture setup positions the boundary at the 6,001st row. The timed query uses keyset pagination.
+      const { rows: [boundary] } = await db.query(`SELECT id, target_revision AS "targetRevision",
+        to_char(checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "checkedAt"
+        FROM public.monitor_checks WHERE monitor_id = $1 ORDER BY checked_at DESC, id DESC OFFSET 6000 LIMIT 1`, [large]);
+      await plan(owner, large, 'current', boundary);
+      await plan(owner, large, 'all', boundary);
     }
   }
   const browserId = await monitor(owner, 'Browser history', 2);

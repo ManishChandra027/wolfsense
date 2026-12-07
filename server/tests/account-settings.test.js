@@ -54,18 +54,18 @@ beforeEach(async () => {
   release.mockClear();
   query.mockReset().mockImplementation(async (sql, values) => {
     if (sql.includes('JOIN public.users')) return { rows: active && values[0] === sessionId && values[1] === user.id ? [user] : [] };
+    if (sql.includes('SELECT password_hash')) return { rows: values[0] === user.id ? [{ passwordHash: oldHash }] : [] };
+    throw new Error('Unexpected pool query');
+  });
+  transaction.mockReset().mockImplementation(async (sql, values) => {
+    if (sql.includes('FROM public.users')) return { rows: [{ ...user, emailVerifiedAt: now, passwordHash: lockedHash }] };
+    if (sql.includes('FROM public.auth_sessions')) return { rowCount: Number(locked) };
+    if (sql === 'SELECT clock_timestamp() AS now') return { rows: [{ now }] };
     if (sql.includes('SET full_name')) {
       expect(values[0]).toBe(user.id);
       user = { ...user, fullName: values[1] };
       return { rows: [user] };
     }
-    if (sql.includes('SELECT password_hash')) return { rows: values[0] === user.id ? [{ passwordHash: oldHash }] : [] };
-    throw new Error('Unexpected pool query');
-  });
-  transaction.mockReset().mockImplementation(async (sql) => {
-    if (sql.includes('FROM public.users')) return { rows: [{ ...user, emailVerifiedAt: now, passwordHash: lockedHash }] };
-    if (sql.includes('FROM public.auth_sessions')) return { rowCount: Number(locked) };
-    if (sql === 'SELECT clock_timestamp() AS now') return { rows: [{ now }] };
     return {};
   });
   vi.mocked(verifyPassword).mockReset().mockResolvedValue(true);
@@ -83,7 +83,15 @@ it('reads /me and updates only the authenticated name with Unicode trim and a pu
   expect(response.body).toEqual({ success: true, message: 'Profile updated successfully.', data: { user } });
   expect(user.fullName).toBe('🐺 Wolfe');
   expect(response.headers['set-cookie']).toBeUndefined();
-  expect(transaction).not.toHaveBeenCalled();
+  expect(transaction.mock.lastCall).toEqual(['COMMIT']);
+  expect(transaction.mock.calls.some(([sql]) => sql.includes('UPDATE public.auth_sessions'))).toBe(false);
+});
+
+it('does not persist a profile update when session authorization is lost under the lock', async () => {
+  locked = false;
+  await profile({ fullName: 'Unsaved Name' }).expect(401);
+  expect(transaction.mock.calls.some(([sql]) => sql.includes('SET full_name'))).toBe(false);
+  expect(transaction.mock.lastCall).toEqual(['ROLLBACK']);
 });
 
 it.each([{}, { fullName: 'a' }, { fullName: '🐺'.repeat(81) }, { fullName: 'a\0b' },
@@ -92,7 +100,7 @@ it.each([{}, { fullName: 'a' }, { fullName: '🐺'.repeat(81) }, { fullName: 'a\
 ])('denies invalid profile data and attempts to set protected fields (%#)', async (payload) => {
   const rejected = await profile(payload).expect(400);
   expect(rejected.body.code).toBe('VALIDATION_ERROR');
-  expect(query.mock.calls.some(([sql]) => sql.includes('SET full_name'))).toBe(false);
+  expect(transaction).not.toHaveBeenCalled();
 });
 
 it('enforces session, email verification and CSRF before providing account writes', async () => {
