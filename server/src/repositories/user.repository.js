@@ -1,5 +1,22 @@
 import { getPool } from '../db/index.js';
 
+export async function updateFullName(userId, fullName) {
+  const { rows: [user] } = await getPool().query(
+    `UPDATE public.users SET full_name = $2, updated_at = clock_timestamp() WHERE id = $1
+     RETURNING id, full_name AS "fullName", email, (email_verified_at IS NOT NULL) AS "isEmailVerified"`,
+    [userId, fullName],
+  );
+  return user;
+}
+
+export async function findPasswordHashById(userId) {
+  const { rows: [user] } = await getPool().query(
+    'SELECT password_hash AS "passwordHash" FROM public.users WHERE id = $1',
+    [userId],
+  );
+  return user?.passwordHash;
+}
+
 export async function insertUser({ fullName, email, passwordHash }) {
   const { rows } = await getPool().query(
     `INSERT INTO public.users (full_name, email, password_hash)

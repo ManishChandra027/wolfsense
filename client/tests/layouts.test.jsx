@@ -126,7 +126,7 @@ it('retains accessible labels and expanded state across route changes when colla
   await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
   expect(sidebar()).toHaveClass('w-16');
   expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false');
-  await user.click(within(dashboardNav()).getByRole('link', { name: 'Settings, planned' }));
+  await user.click(within(dashboardNav()).getByRole('link', { name: 'Settings' }));
   expect(await heading('Settings')).toBeVisible();
   expect(sidebar()).toHaveClass('w-16');
   await user.click(screen.getByRole('button', { name: 'Expand sidebar' }));

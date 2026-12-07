@@ -48,3 +48,7 @@ export function clearAuthCookies(response) {
   response.clearCookie(accessCookie.name, accessCookie.options)
     .clearCookie(refreshCookie.name, refreshCookie.options);
 }
+
+export function clearPasswordResetCookie(response) {
+  response.clearCookie(passwordResetCookie.name, passwordResetCookie.options);
+}

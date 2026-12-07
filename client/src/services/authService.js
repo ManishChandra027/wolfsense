@@ -37,3 +37,6 @@ export const verifyEmail = ({ otp }) => request('post', '/auth/verify-email', { 
 export const forgotPassword = ({ email }) => request('post', '/auth/forgot-password', { email });
 export const verifyResetOtp = ({ email, otp }) => request('post', '/auth/verify-reset-otp', { email, otp });
 export const resetPassword = ({ newPassword }) => request('post', '/auth/reset-password', { newPassword });
+export const updateProfile = ({ fullName }) => request('patch', '/auth/profile', { fullName }, true);
+export const changePassword = ({ currentPassword, newPassword }) =>
+  request('post', '/auth/change-password', { currentPassword, newPassword });

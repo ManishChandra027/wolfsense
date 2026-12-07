@@ -53,6 +53,14 @@ export const logoutLimits = createAuthRateLimits({
   processLimit: 180, ipLimit: 30, action: 'logout',
 });
 
+export const profileLimits = createAuthRateLimits({
+  processLimit: 120, ipLimit: 30, accountLimit: 20, action: 'profile update',
+});
+
+export const passwordChangeLimits = createAuthRateLimits({
+  processLimit: 60, ipLimit: 15, accountLimit: 5, action: 'password change',
+});
+
 export const verificationSendLimits = createAuthRateLimits({
   processLimit: 120, ipLimit: 20, action: 'verification email',
 });

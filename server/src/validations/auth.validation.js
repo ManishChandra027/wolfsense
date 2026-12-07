@@ -16,19 +16,24 @@ function passwordSchema(minimumLength) {
   });
 }
 
+const fullName = z.string().trim().refine((name) => {
+  const length = [...name].length;
+  return name.isWellFormed() && !name.includes('\0') && length >= 2 && length <= 80;
+});
+const fullNameMessage = 'Provide a name of 2 to 80 characters';
+const currentPasswordMessage = `Provide a valid Unicode password of 1 to ${maxPasswordLength} characters`;
+const newPasswordMessage = `Provide a valid Unicode password of ${minPasswordLength} to ${maxPasswordLength} characters`;
+
 const registrationSchema = z.strictObject({
-  fullName: z.string().trim().refine((name) => {
-    const length = [...name].length;
-    return name.isWellFormed() && !name.includes('\0') && length >= 2 && length <= 80;
-  }),
+  fullName,
   email: emailSchema,
   password: passwordSchema(minPasswordLength),
 });
 
 export const validateRegistration = validateBody(registrationSchema, {
-  fullName: 'Provide a name of 2 to 80 characters',
+  fullName: fullNameMessage,
   email: emailMessage,
-  password: `Provide a valid Unicode password of ${minPasswordLength} to ${maxPasswordLength} characters`,
+  password: newPasswordMessage,
 });
 
 const loginSchema = z.strictObject({
@@ -38,7 +43,16 @@ const loginSchema = z.strictObject({
 
 export const validateLogin = validateBody(loginSchema, {
   email: emailMessage,
-  password: `Provide a valid Unicode password of 1 to ${maxPasswordLength} characters`,
+  password: currentPasswordMessage,
+});
+
+export const validateProfile = validateBody(z.strictObject({ fullName }), { fullName: fullNameMessage });
+export const validatePasswordChange = validateBody(z.strictObject({
+  currentPassword: passwordSchema(1),
+  newPassword: passwordSchema(minPasswordLength),
+}).refine(({ currentPassword, newPassword }) => currentPassword !== newPassword, { path: ['newPassword'] }), {
+  currentPassword: currentPasswordMessage,
+  newPassword: newPasswordMessage + ' that differs from the current password',
 });
 
 export const validateVerificationRequest = validateBody(z.strictObject({}).default({}), {});

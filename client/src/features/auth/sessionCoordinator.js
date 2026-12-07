@@ -281,6 +281,87 @@ export function confirmEmailCode(values) {
   });
 }
 
+function runAccountSettings(userId, work) {
+  const snapshot = capture();
+  if (!snapshot || snapshot.userId !== userId) return Promise.reject(stale());
+  if (!locks()?.request) {
+    return Promise.reject(failure('SESSION_LOCK_UNAVAILABLE', 'Account changes require a browser with Web Locks.'));
+  }
+  return withSessionLock(async () => {
+    await confirmAccount(snapshot, true, true);
+    try {
+      return await work(snapshot);
+    } catch (error) {
+      isCurrent(snapshot);
+      if (isRejection(normalizeApiError(error))) applyFailure(error);
+      throw error;
+    }
+  });
+}
+
+function ambiguous(error) {
+  const { status } = normalizeApiError(error);
+  return status === null || status >= 500;
+}
+
+export function saveProfile(userId, values) {
+  return runAccountSettings(userId, async (snapshot) => {
+    let result;
+    try {
+      result = await auth.updateProfile(values);
+      if (result.user.id !== userId || !result.user.isEmailVerified) throw stale();
+    } catch (error) {
+      isCurrent(snapshot);
+      if (!ambiguous(error)) throw error;
+      const { user } = await auth.getMe().catch((confirmationError) => {
+        if (isRejection(normalizeApiError(confirmationError))) throw confirmationError;
+        throw failure('PROFILE_UPDATE_UNCONFIRMED', 'Could not confirm the profile update. Review your saved name before trying again.');
+      });
+      isCurrent(snapshot);
+      store.dispatch(sessionAuthenticated(user));
+      isCurrent(snapshot);
+      if (user.fullName !== values.fullName) {
+        throw failure('PROFILE_UPDATE_UNCONFIRMED', 'Could not confirm the profile update. Review your saved name before trying again.');
+      }
+      result = { user, message: 'Profile updated successfully.' };
+    }
+    isCurrent(snapshot);
+    store.dispatch(sessionAuthenticated(result.user));
+    notifyTabs();
+    return result;
+  });
+}
+
+export function submitPasswordChange(userId, values) {
+  return runAccountSettings(userId, async (snapshot) => {
+    let result;
+    let confirmed = true;
+    try {
+      result = await auth.changePassword(values);
+    } catch (error) {
+      isCurrent(snapshot);
+      if (!ambiguous(error)) throw error;
+      const user = await auth.getMe().then((result) => result.user).catch((confirmationError) => {
+        if (isRejection(normalizeApiError(confirmationError))) return null;
+        throw failure('PASSWORD_CHANGE_UNCONFIRMED', 'Could not confirm the password change. Sign in again to verify which password works.');
+      });
+      isCurrent(snapshot);
+      if (user) {
+        store.dispatch(sessionAuthenticated(user));
+        isCurrent(snapshot);
+        throw failure('PASSWORD_CHANGE_UNCONFIRMED', 'Could not confirm the password change. Sign in again before trying another change.');
+      }
+      confirmed = false;
+    }
+    clearRotationMarker();
+    notifyTabs();
+    isCurrent(snapshot);
+    generation += 1;
+    store.dispatch(sessionEnded());
+    return { ...result, confirmed };
+  });
+}
+
 installSessionRecovery({
   capture,
   isCurrent,

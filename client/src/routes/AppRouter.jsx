@@ -1,6 +1,6 @@
 import { lazy } from 'react';
 import { Route, Routes } from 'react-router-dom';
-import { dashboardPath, monitorsPath, plannedModules } from '../config/navigation.js';
+import { dashboardPath, monitorsPath, plannedModules, settingsPath } from '../config/navigation.js';
 import AuthLayout from '../layouts/AuthLayout.jsx';
 import DashboardLayout from '../layouts/DashboardLayout.jsx';
 import MainLayout from '../layouts/MainLayout.jsx';
@@ -18,6 +18,7 @@ const Dashboard = lazy(() => import('../pages/Dashboard.jsx'));
 const ComingSoon = lazy(() => import('../pages/ComingSoon.jsx'));
 const Monitors = lazy(() => import('../pages/Monitors.jsx'));
 const MonitorDetails = lazy(() => import('../pages/MonitorDetails.jsx'));
+const Settings = lazy(() => import('../pages/Settings.jsx'));
 
 export default function AppRouter() {
   return (
@@ -43,6 +44,7 @@ export default function AppRouter() {
           <Route index element={<Dashboard />} />
           <Route path={monitorsPath} element={<Monitors />} />
           <Route path={`${monitorsPath}/:monitorId`} element={<MonitorDetails />} />
+          <Route path={settingsPath} element={<Settings />} />
           {plannedModules.map((module) => (
             <Route key={module.path} path={module.path} element={<ComingSoon module={module} />} />
           ))}

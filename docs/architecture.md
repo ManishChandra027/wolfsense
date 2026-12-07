@@ -249,9 +249,13 @@ Login and reset both lock the user before writing sessions. Login that commits f
 
 The additive migration keeps prior auth tables and data in place. Rollback removes the recovery table and its pending credentials. A later bounded cleanup can remove expired, invalidated, or consumed challenges once no credential is usable and the issuance and most recent failure have aged beyond their quota windows. [API contracts and setup](../README.md#password-recovery)
 
-## Planned authentication
+## Account settings
 
-- Profile and security settings will expose authenticated password change and session controls.
+Profile updates use the verified authenticated user's ID in a parameterized update and return the same public user shape as `/auth/me`. The browser checks that the returned ID matches the expected account, updates Redux and the dashboard header, and broadcasts the existing session-change signal. The change does not touch session or monitor rows.
+
+The password-change service verifies the old Argon2id hash and computes the new hash before starting a transaction. It locks the user row first, using the same row lock as login and recovery. It then locks and rechecks the initiating session and compares the stored hash with the verified snapshot. Password replacement, recovery and email verification invalidation, and account-wide session revocation use the same transaction client. Login's hash recheck rejects a login that verified an old password while the change was in progress. Refresh and logout lock session rows and do not request a user-row lock. Cookie clearing and best-effort email delivery happen after commit.
+
+Account writes run under the existing browser session Web Lock and confirm shared cookies before dispatch. Generation checks discard obsolete responses. A lost profile response is reconciled through `/auth/me`. An uncertain password response uses an access-only account check, retains a valid session if still present, and redirects to sign-in if the session ended. Neither mutation is replayed. Direct-peer, process, and authenticated-account limits are provisional and process-local.
 
 ## Frontend foundation
 

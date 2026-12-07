@@ -92,6 +92,8 @@ Monitor details shows retained availability beside its observation timestamp and
 
 Check History uses a table at wide widths and labeled cards on smaller screens. Show seconds and UTC on each observation timestamp, use semantic outcome badges, and label earlier revisions Previous target. Use an em dash for unavailable HTTP status or latency and retain a displayed zero when it was measured. Keep filters and paging controls usable with a keyboard in both themes.
 
+Settings uses separate Profile, Security, and Appearance cards. Show confirmed initials, the saved name, and the read-only verified email in Profile. Place the all-device sign-out explanation above the password form. Reuse password visibility controls and the shared theme switcher so the header and settings preferences stay synchronized.
+
 Use semantic primary and accent tokens for chart strokes, border and secondary text tokens for axes, and a fixed 0–100% scale for uptime. Keep chart markers visible for isolated observations, preserve gaps for missing observations, and offer a keyboard-discoverable table for the plotted values. Show observed availability and paused configuration as distinct text labels.
 
 At 1024px and above, use a 248px sidebar, a 64px collapsed rail with accessible link labels, and a 64px header. The sidebar scrolls independently. Give dashboard content 16px inline padding at phone widths and 24px from 640px. Below 1024px, use a labeled modal navigation drawer. The close button receives initial focus, background interactions are blocked, and dismissal restores focus to the opener. On smaller headers, the theme radios use icons and keep their accessible labels. The account disclosure shows the full name and email with wrapping.

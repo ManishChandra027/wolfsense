@@ -1,20 +1,22 @@
 import { Router } from 'express';
 import {
-  forgotPassword, login, logout, me, refresh, register, sendVerificationOtp, submitPasswordReset, verifyEmail, verifyResetOtp,
+  forgotPassword, login, logout, me, patchProfile, refresh, register, sendVerificationOtp, submitPasswordChange,
+  submitPasswordReset, verifyEmail, verifyResetOtp,
 } from '../controllers/auth.controller.js';
 import {
-  forgotPasswordLimits, loginLimits, logoutLimits, refreshLimits, resetOtpLimits, resetPasswordLimits,
+  forgotPasswordLimits, loginLimits, logoutLimits, passwordChangeLimits, profileLimits, refreshLimits, resetOtpLimits, resetPasswordLimits,
   verificationAttemptLimits, verificationSendLimits,
 } from '../middleware/auth-rate-limit.middleware.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
 import { requireCsrfProtection } from '../middleware/csrf.middleware.js';
+import { requireVerifiedUser } from '../middleware/requireVerifiedUser.middleware.js';
 import {
   registrationEmailLimit,
   registrationGlobalLimit,
   registrationIpLimit,
 } from '../middleware/registration-rate-limit.middleware.js';
 import {
-  validateForgotPassword, validateLogin, validateRegistration, validateResetOtp, validateResetPassword,
+  validateForgotPassword, validateLogin, validatePasswordChange, validateProfile, validateRegistration, validateResetOtp, validateResetPassword,
   validateVerificationCode, validateVerificationRequest,
 } from '../validations/auth.validation.js';
 
@@ -41,6 +43,10 @@ router.post(
 );
 
 router.get('/auth/me', requireAuth, me);
+router.patch('/auth/profile', requireCsrfProtection, profileLimits.process, profileLimits.ip,
+  requireAuth, profileLimits.account, requireVerifiedUser, validateProfile, patchProfile);
+router.post('/auth/change-password', requireCsrfProtection, passwordChangeLimits.process, passwordChangeLimits.ip,
+  requireAuth, passwordChangeLimits.account, requireVerifiedUser, validatePasswordChange, submitPasswordChange);
 router.post('/auth/refresh', requireCsrfProtection, refreshLimits.process, refreshLimits.ip, refresh);
 router.post('/auth/logout', requireCsrfProtection, logoutLimits.process, logoutLimits.ip, logout);
 

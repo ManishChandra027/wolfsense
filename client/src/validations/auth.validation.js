@@ -22,3 +22,10 @@ export const verifyResetSchema = z.object({ email, otp });
 export const resetSchema = confirm(z.object({
   newPassword: password(15), confirmPassword: z.string(),
 }), 'newPassword');
+
+export const profileSchema = z.object({ fullName });
+export const changePasswordSchema = confirm(z.object({
+  currentPassword: password(1), newPassword: password(15), confirmPassword: z.string(),
+}), 'newPassword').refine((values) => values.newPassword !== values.currentPassword, {
+  path: ['newPassword'], message: 'Choose a password different from your current password.',
+});

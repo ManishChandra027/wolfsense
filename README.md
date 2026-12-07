@@ -123,7 +123,7 @@ Task 13 added 33 client tests for the auth screens, route guards, public state, 
 
 `MainLayout` gives Home and the public fallback a shared header and account links based on the confirmed session. `AuthLayout` supplies the brand, theme switcher, and form width for authentication and session status screens. The existing verified-account guard wraps `DashboardLayout` and its index, module, and wildcard routes.
 
-Overview links to Monitors. Analytics, Settings, and the future Platform modules use one Coming Soon page with status and descriptions from `client/src/config/navigation.js`. The workspace uses a 248px sidebar at widths of 1024px and above. Collapse reduces it to a 64px icon rail. At narrower widths, the same navigation opens in a modal drawer. Escape, the close button, and following a link dismiss it and restore focus. The account menu links to Settings and uses the existing server-backed sign-out.
+Overview links to Monitors. Analytics and the future Platform modules use one Coming Soon page with status and descriptions from `client/src/config/navigation.js`. The workspace uses a 248px sidebar at widths of 1024px and above. Collapse reduces it to a 64px icon rail. At narrower widths, the same navigation opens in a modal drawer. Escape, the close button, and following a link dismiss it and restore focus. The account menu links to [Settings](#account-settings) and uses the server-backed sign-out.
 
 Authentication pages, Overview, and Coming Soon load on demand. The existing session bootstrap stays in the entry bundle, and the layout stays mounted while its child page loads. [Layout architecture](docs/architecture.md#application-layouts)
 
@@ -482,6 +482,23 @@ Future frontend calls should let the browser manage the reset cookie, preserve l
 Task 10 passed 180 automated tests on Node.js 24 LTS. A disposable PostgreSQL 18.7 cluster with fake SMTP passed migration rollback and reapply, single-use OTP and reset credential checks, login/reset ordering, refresh/reset contention, and a forced revocation failure that rolled back the password update. The email-verification and session-lifecycle live suites also passed on the migrated schema. Real provider delivery remains pending.
 
 Run `node tests/password-reset.live.js` from `server/` only against a fresh migrated disposable database named `wolfsense_reset_test` on `127.0.0.1`. Set `NODE_ENV=test`, its `DATABASE_URL`, `WOLFSENSE_RESET_TEST_PORT`, separate test signing and HMAC keys, and fake SMTP settings with `SMTP_HOST=smtp.example.test`. The script substitutes a fake mail transport.
+
+## Account settings
+
+Verified users can open `/dashboard/settings` from the sidebar or account menu. The page shows the verified email address, lets users update their name and change their password, and shares the header's local Light, Dark, and System preference.
+
+Both writes require an active session and the existing CSRF header and origin policy. They return `Cache-Control: no-store` and use only the authenticated account identity. Continue using `GET /api/v1/auth/me` to read the public account.
+
+| Endpoint | JSON body | HTTP 200 |
+| --- | --- | --- |
+| `PATCH /api/v1/auth/profile` | `{"fullName":"Updated Name"}` | `data.user` contains `id`, `fullName`, `email`, and `isEmailVerified`. |
+| `POST /api/v1/auth/change-password` | `{"currentPassword":"…","newPassword":"…"}` | `{"success":true,"message":"Password changed successfully. Sign in with your new password."}` |
+
+Names are trimmed and must contain 2–80 Unicode code points. Passwords preserve every character, and a new password must differ from the current password and contain 15–128 Unicode code points. Incorrect current passwords return `400 INVALID_CURRENT_PASSWORD`. Changing the name keeps sessions active. Changing the password invalidates outstanding reset and verification challenges, revokes all sessions, and clears the access, refresh, and password-reset cookies after commit. The notification uses the existing mail service after the response.
+
+Profile writes have provisional process, direct-peer, and account limits of 120/minute, 30/15 minutes, and 20/15 minutes. Password changes use 60/minute, 15/15 minutes, and 5/15 minutes. Counters are process-local. The frontend requires Web Locks for account writes and confirms the account with the API under that lock. For a lost response, it reads the saved account or checks session validity before showing the result. It never automatically resends either write.
+
+Task 28 passed 545 backend and 148 frontend automated tests on Node.js 24. The disposable PostgreSQL suites covered password-change races, commit rollback, reset credentials, prior access and refresh sessions, and the existing recovery and session flows. Chrome verified Settings at 1440, 1024, 768, and 375 pixels through Express and Vite, including cross-tab name updates and sign-out. Mail delivery used a fake transport.
 
 ## Database troubleshooting
 

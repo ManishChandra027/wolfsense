@@ -1,9 +1,11 @@
+import { changePassword, updateProfile } from '../services/account-settings.service.js';
 import { loginUser, logoutSession, refreshSession, registerUser } from '../services/auth.service.js';
 import { requestEmailVerification, verifyEmailCode } from '../services/email-verification.service.js';
+import { sendPasswordChangedEmail } from '../services/mail.service.js';
 import { exchangePasswordResetOtp, requestPasswordReset, resetPassword } from '../services/password-reset.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import {
-  accessCookie, clearAuthCookies, passwordResetCookie, refreshCookie, setAuthCookies, setPasswordResetCookie,
+  accessCookie, clearAuthCookies, clearPasswordResetCookie, passwordResetCookie, refreshCookie, setAuthCookies, setPasswordResetCookie,
 } from '../utils/authCookies.js';
 
 export async function register(request, response) {
@@ -32,6 +34,23 @@ export function me(request, response) {
     message: 'Account retrieved successfully.',
     data: { user: request.auth.user },
   });
+}
+
+export async function patchProfile(request, response) {
+  const user = await updateProfile(request.auth.userId, request.body.fullName);
+  response.status(200).json({ success: true, message: 'Profile updated successfully.', data: { user } });
+}
+
+export async function submitPasswordChange(request, response) {
+  const email = await changePassword(request.auth, request.body);
+  clearAuthCookies(response);
+  clearPasswordResetCookie(response);
+  response.status(200).json({ success: true, message: 'Password changed successfully. Sign in with your new password.' });
+  // Delivery is post-commit and does not delay the confirmed response.
+  try {
+    if (await sendPasswordChangedEmail(email)) return;
+  } catch { /* Log only the fixed event below. */ }
+  request.log.warn({ event: 'password_changed_notification_failed' }, 'Password change notification failed');
 }
 
 export async function refresh(request, response) {
@@ -103,7 +122,7 @@ export async function submitPasswordReset(request, response) {
   });
   if (notificationFailed) request.log.warn({ event: 'password_changed_notification_failed' }, 'Password change notification failed');
 
-  response.clearCookie(passwordResetCookie.name, passwordResetCookie.options);
+  clearPasswordResetCookie(response);
   clearAuthCookies(response);
   response.status(200).json({
     success: true,

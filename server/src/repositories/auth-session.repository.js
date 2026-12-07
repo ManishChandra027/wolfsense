@@ -35,6 +35,18 @@ export async function findActiveSession(sessionId, userId) {
   return rows[0];
 }
 
+export async function lockActiveSession(client, sessionId, userId) {
+  const { rowCount } = await client.query(
+    `WITH locked AS MATERIALIZED (
+       SELECT expires_at, revoked_at FROM public.auth_sessions
+       WHERE id = $1 AND user_id = $2 FOR UPDATE
+     )
+     SELECT 1 FROM locked WHERE revoked_at IS NULL AND expires_at > clock_timestamp()`,
+    [sessionId, userId],
+  );
+  return rowCount === 1;
+}
+
 export async function lockSessionByRefreshHash(client, hash) {
   // Resolve the immutable ID in one snapshot. After a lock wait, PostgreSQL can
   // return the updated row even if the digest moved from current to history.

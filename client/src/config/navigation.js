@@ -63,8 +63,7 @@ export const navigationGroups = [
     label: 'Preferences',
     items: [
       {
-        path: settingsPath, label: 'Settings', Icon: Settings, status: 'planned', version: 'V1',
-        description: 'Manage your profile and account security settings.',
+        path: settingsPath, label: 'Settings', Icon: Settings, status: 'available',
       },
     ],
   },
