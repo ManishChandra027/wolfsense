@@ -107,7 +107,7 @@ try {
       await page.getByRole('heading', { name: 'Checkout API' }).waitFor();
       await page.locator('.recharts-line-dot').first().waitFor({ state: 'attached' });
       await metric(page, 'Average response time').getByText('0 ms', { exact: true }).waitFor();
-      await page.getByText('UP', { exact: true }).waitFor();
+      await page.getByRole('region', { name: 'Latest observed availability' }).getByText('UP', { exact: true }).waitFor();
       assert.equal(await page.getByText('888 ms', { exact: true }).count(), 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       assert.equal(await page.locator('html').getAttribute('data-theme'), width === 375 ? 'dark' : 'light');
@@ -134,14 +134,14 @@ try {
         await page.getByRole('link', { name: 'Archived worker' }).click();
         await page.getByText('No checks were recorded in this range.').waitFor();
         await page.getByText('Paused', { exact: true }).waitFor();
-        await page.getByText('UP', { exact: true }).waitFor();
+        await page.getByRole('region', { name: 'Latest observed availability' }).getByText('UP', { exact: true }).waitFor();
         await page.getByText('75 ms', { exact: true }).waitFor();
         assert.equal(await page.getByRole('button', { name: 'Check Now' }).count(), 0);
 
         stage = 'monitor navigation, statistics failure and account ownership';
         await page.goBack();
         await page.getByRole('link', { name: 'Checkout API' }).click();
-        await page.getByText('UP', { exact: true }).waitFor();
+        await page.getByRole('region', { name: 'Latest observed availability' }).getByText('UP', { exact: true }).waitFor();
         await page.route(statsRoute, (route) => route.abort());
         await page.getByRole('button', { name: 'Refresh statistics' }).click();
         await page.getByRole('button', { name: 'Retry statistics' }).waitFor();

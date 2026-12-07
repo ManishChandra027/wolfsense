@@ -8,9 +8,9 @@ const milliseconds = (value) => value === null ? 'Unavailable' : value + ' ms';
 
 export default function MonitorCheckResult({ check }) {
   return (
-    <Card className="grid min-w-0 gap-4">
+    <Card className="grid min-w-0 gap-4" role="region" aria-labelledby="manual-result-title">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold">Manual check result</h2>
+        <h2 id="manual-result-title" className="text-lg font-semibold">Manual check result</h2>
         <StatusBadge variant={variants[check.outcome]}>{check.outcome}</StatusBadge>
       </div>
       {check.isHistorical && <p className="text-secondary-foreground">This check was for a previous target revision.</p>}

@@ -6,6 +6,7 @@ import { AuthError } from '../components/auth/AuthFormShell.jsx';
 import Button from '../components/common/Button.jsx';
 import Card from '../components/common/Card.jsx';
 import Loader from '../components/common/Loader.jsx';
+import MonitorCheckHistory from '../components/monitors/MonitorCheckHistory.jsx';
 import MonitorCheckResult from '../components/monitors/MonitorCheckResult.jsx';
 import { MonitorButtons, MonitorDeleteButton, MonitorDialogs, MonitorStatus } from '../components/monitors/MonitorControls.jsx';
 import MonitorPerformance from '../components/monitors/MonitorPerformance.jsx';
@@ -14,6 +15,7 @@ import { selectAuthUser } from '../features/auth/authSelector.js';
 import { useMonitorActions } from '../hooks/useMonitorActions.js';
 import { useManualMonitorCheck } from '../hooks/useManualMonitorCheck.js';
 import { useMonitorData } from '../hooks/useMonitorData.js';
+import { useMonitorHistory } from '../hooks/useMonitorHistory.js';
 import { normalizeApiError } from '../lib/apiHandler.js';
 import { formatUtc } from '../lib/dashboardDisplay.js';
 import { intervalLabel } from '../lib/monitorDisplay.js';
@@ -33,7 +35,11 @@ function MonitorDetail({ userId, monitorId }) {
     }
   }, [userId, monitorId, range, reload]);
   const stats = useMonitorData(readStats, { respectRetryAfter: true });
-  const manual = useManualMonitorCheck(userId, monitorId, stats.reload);
+  const history = useMonitorHistory(userId, monitorId, reload);
+  const manual = useManualMonitorCheck(userId, monitorId, () => {
+    stats.reload();
+    history.refreshFirst();
+  });
   function reloadBoth() {
     reload();
     stats.reload();
@@ -41,7 +47,10 @@ function MonitorDetail({ userId, monitorId }) {
   const actions = useMonitorActions(userId, (deleted) => {
     manual.clearResult();
     if (deleted) navigate(monitorsPath, { replace: true });
-    else reloadBoth();
+    else {
+      reloadBoth();
+      history.refreshFirst();
+    }
   }, async (signal) => {
     try { await read(signal); } catch (error) {
       if (normalizeApiError(error).code !== 'MONITOR_NOT_FOUND') throw error;
@@ -59,7 +68,10 @@ function MonitorDetail({ userId, monitorId }) {
       <h1 data-monitor-heading tabIndex={-1} className="text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">{monitor?.name ?? 'Monitor details'}</h1>
       <MonitorDialogs actions={actions} />
       {loading && <Loader label="Loading monitor details" />}
-      {failure && <Card className="grid gap-3"><AuthError failure={failure} /><Button variant="outline" onClick={reloadBoth}>Retry loading monitor</Button></Card>}
+      {failure && <Card className="grid gap-3"><AuthError failure={failure} /><Button variant="outline" onClick={() => {
+        reloadBoth();
+        history.refreshFirst();
+      }}>Retry loading monitor</Button></Card>}
       {monitor && (
         <>
           <div className="flex flex-wrap gap-2">
@@ -77,6 +89,7 @@ function MonitorDetail({ userId, monitorId }) {
         </>
       )}
       <div aria-live="polite">{manual.check && <MonitorCheckResult check={manual.check} />}</div>
+      {monitor && <MonitorCheckHistory history={history} />}
       {monitor && (
         <Card className="grid min-w-0 gap-4">
           <h2 className="text-lg font-semibold">Saved configuration</h2>

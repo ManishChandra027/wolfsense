@@ -782,6 +782,27 @@ Configuration and statistics come from separate requests. When a name or activat
 
 Task 26 passed a clean client install, lint, production build, 131 frontend tests, and 500 backend tests on Node.js 24. The live details fixture used Chrome, the Vite proxy, the Express API, and all nine migrations on disposable PostgreSQL. It covered all ranges, charts and their data tables, account ownership, manual result persistence, and target changes in light and dark layouts from 375 to 1440 pixels. The application entry is 420.85 kB (137.05 kB gzipped), the lazy details route is 10.92 kB (3.45 kB gzipped), and the shared chart chunk is 386.94 kB (107.28 kB gzipped). The development migration ledger showed two applied and seven pending.
 
+### Check history
+
+Verified owners can fetch retained observations with `GET /api/v1/monitors/:monitorId/checks`. The endpoint shares the monitor read limits, sends `Cache-Control: no-store`, and works with execution and scheduling disabled. Missing and foreign monitors both return `404 MONITOR_NOT_FOUND`. An owned monitor with no matching rows returns an empty `checks` array.
+
+| Query field | Values | Default |
+| --- | --- | --- |
+| `range` | `24h`, `7d`, `30d` | `24h` |
+| `outcome` | `UP`, `DOWN`, `UNKNOWN` | All outcomes |
+| `source` | `MANUAL`, `SCHEDULED` | Both sources |
+| `revision` | `current`, `all` | `current` |
+| `limit` | 1–50 | 20 |
+| `cursor` | Opaque `nextCursor` from the previous page | First page |
+
+The success envelope includes `checks`, `pagination` (`limit`, `hasMore`, `nextCursor`), and the effective `range`, `from`, and `to`. Checks include their UTC time, source, outcome, HTTP status, latency, duration, safe failure code, and `isHistorical`. History excludes observations older than 30 days even before cleanup. Each request has its own rolling `[from, to)` window and database snapshot, so inserts, target changes, expiration, and deletes can affect later pages.
+
+Pages are ordered newest first by exact microsecond timestamp and check UUID. Keep the same monitor and filters when following a cursor. A target edit invalidates a current-target cursor with `409 STALE_HISTORY_CURSOR`. The history panel returns to page one with the filters intact. All-target reads mark older revisions as Previous target, even when a monitor switches back to a URL it used before.
+
+Check History in Monitor Details has independent filters, Previous and Next controls, and responsive rows. Confirmed checks, successful attempt lookups, and confirmed configuration changes refresh the first history page while keeping the filters. History errors stay in the history panel, and its requests honor `Retry-After`. [Check history architecture](docs/architecture.md#monitor-check-history)
+
+Task 27 passed 525 backend tests, 136 frontend tests, lint, and the production build on Node.js 24 after a clean client install. The isolated PostgreSQL 18.7 fixture verified traversal, filtering, revision changes, the retention window, and concurrent writes. With 10,080 observations on the profiled monitor and 30,240 across the three benchmark monitors, the latest local 30-day `EXPLAIN ANALYZE` measured 0.192 ms for a current-target page and 0.183 ms for an all-target page. The two queries used the existing current-target and history indexes respectively. Chrome verified the history panel at 1440, 1024, 768, and 375 pixels through Express and Vite.
+
 The clean client install, lint, and build passed. The final runs passed 118 frontend tests and 500 backend tests. The real browser run passed through Vite and Express with disposable PostgreSQL at widths of 1440, 1024, 768, and 375 pixels, including light and dark layouts. The read-only development ledger showed two applied and seven pending migrations.
 
 To verify in Chromium, migrate a fresh disposable `wolfsense_overview_test` database on `127.0.0.1`, then run `node client/tests/dashboard.live.js` from the repository root. Set `NODE_ENV=test`, `DATABASE_URL`, `WOLFSENSE_OVERVIEW_TEST_PORT`, a test signing secret, and both execution flags to false. Set `WOLFSENSE_BROWSER_MODULE` to the absolute Playwright module path and `WOLFSENSE_BROWSER_EXECUTABLE` to the installed Chromium executable. Set `WOLFSENSE_OVERVIEW_SCREENSHOTS` to an optional output directory. The test starts Vite, Express, and the browser locally using synthetic database observations.

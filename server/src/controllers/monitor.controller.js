@@ -1,5 +1,11 @@
 import { createMonitor, deleteMonitor, getMonitor, listMonitors, updateMonitor } from '../services/monitor.service.js';
 import { getManualCheck, runManualCheck } from '../services/manual-check.service.js';
+import { listMonitorChecks } from '../services/monitor-check.service.js';
+
+export async function listChecks(request, response) {
+  const data = await listMonitorChecks(request.auth.userId, request.monitorId, request.monitorHistory);
+  response.status(200).json({ success: true, message: 'Monitor check history retrieved.', data });
+}
 
 export async function create(request, response) {
   const monitor = await createMonitor(request.auth.userId, request.body);

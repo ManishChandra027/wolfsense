@@ -7,7 +7,7 @@ import { store } from '../src/app/store.js';
 import { sessionAuthenticated } from '../src/features/auth/authSlice.js';
 import { api } from '../src/lib/axios.js';
 import MonitorDetails from '../src/pages/MonitorDetails.jsx';
-import { getMonitorStats } from '../src/services/monitorService.js';
+import { getMonitorStats, listMonitorChecks } from '../src/services/monitorService.js';
 
 vi.mock('recharts', () => {
   const Graphic = () => null;
@@ -21,6 +21,7 @@ const id = 'aaaaaaaa-0000-4000-8000-000000000001';
 const secondId = 'aaaaaaaa-0000-4000-8000-000000000002';
 const monitorPath = '/monitors/' + id;
 const statsPath = monitorPath + '/stats';
+const historyPath = monitorPath + '/checks';
 const detailsRoute = '/dashboard/monitors/';
 const owner = { id: 'owner-a', fullName: 'Owner', email: 'owner@example.test', isEmailVerified: true };
 const other = { ...owner, id: 'owner-b' };
@@ -36,7 +37,21 @@ const observations = {
   Pending: [null, null, null],
 };
 const originalAdapter = api.defaults.adapter;
-let calls, cookieOwner, saved, handle, latest;
+let calls, cookieOwner, saved, handle, handleHistory, latest;
+
+function isHistory({ method, url }) {
+  return method === 'get' && url.endsWith('/checks');
+}
+
+function historyPage(range = '24h', checks = [], nextCursor = null) {
+  return { range, checks, from: '2026-12-05T12:30:00.000000Z', to: '2026-12-06T12:30:00.000000Z',
+    pagination: { limit: 20, hasMore: nextCursor !== null, nextCursor } };
+}
+
+function historyRow(offset = 1, fields = {}) {
+  const item = check('aaaaaaaa-0000-4000-8000-' + String(offset).padStart(12, '0'), 'UP').check;
+  return { ...item, checkedAt: '2026-12-06T11:10:42.123456Z', ...fields };
+}
 
 function fixture(range = '24h', outcome = latest, monitor = saved) {
   const [latestStatusCode, latestResponseTimeMs, latestFailureCode] = observations[outcome];
@@ -81,6 +96,8 @@ function open() {
 }
 const button = (name) => screen.getByRole('button', { name });
 const statistics = () => calls.filter(({ url }) => url.endsWith('/stats'));
+const historyRequests = () => calls.filter(isHistory);
+const historySection = () => within(screen.getByRole('region', { name: 'Check History' }));
 
 beforeEach(() => {
   calls = [];
@@ -98,8 +115,10 @@ beforeEach(() => {
   api.defaults.adapter = async (config) => {
     const data = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
     if (config.url !== '/auth/me') calls.push(config);
-    const response = config.url === '/auth/me' ? { user: cookieOwner } :
-      await (handle ? handle(config, data) : config.url.endsWith('/stats') ? fixture(config.params.range) : { monitor: saved });
+    let response;
+    if (config.url === '/auth/me') response = { user: cookieOwner };
+    else if (isHistory(config)) response = await (handleHistory ? handleHistory(config) : historyPage(config.params.range));
+    else response = await (handle ? handle(config, data) : config.url.endsWith('/stats') ? fixture(config.params.range) : { monitor: saved });
     return { config, status: 200, headers: {}, data: { success: true, message: 'Completed.', data: response } };
   };
 });
@@ -107,6 +126,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   handle = undefined;
+  handleHistory = undefined;
   api.defaults.adapter = originalAdapter;
   Reflect.deleteProperty(navigator, 'locks');
   Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
@@ -129,7 +149,7 @@ it.each(['UP', 'DOWN', 'UNKNOWN', 'Pending'])('shows a paused monitor with %s as
   saved.isActive = false;
   latest = outcome;
   open();
-  expect(await screen.findByText(outcome, { exact: true })).toBeVisible();
+  expect(await screen.findByText(outcome, { exact: true, selector: 'span' })).toBeVisible();
   expect(screen.getByText('Paused', { exact: true })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Check Now' })).not.toBeInTheDocument();
   if (outcome === 'UP') {
@@ -156,9 +176,9 @@ it('discards obsolete range reads and refreshes statistics without reloading con
   fireEvent.change(range, { target: { value: '7d' } });
   expect(statistics()[0].signal.aborted).toBe(true);
   pending.resolve(fixture('24h', 'DOWN'));
-  await screen.findByText('UP', { exact: true });
+  await screen.findByText('UP', { exact: true, selector: 'span' });
   fireEvent.change(range, { target: { value: '30d' } });
-  await screen.findByText('UP', { exact: true });
+  await screen.findByText('UP', { exact: true, selector: 'span' });
   fireEvent.click(button('Refresh statistics'));
   await waitFor(() => expect(statistics().map(({ params }) => params.range)).toEqual(['24h', '7d', '30d', '30d']));
   expect(calls.filter(({ url }) => url === monitorPath)).toHaveLength(1);
@@ -178,7 +198,7 @@ it('runs one manual check and preserves its result when the subsequent statistic
     return { monitor: saved };
   };
   open();
-  await screen.findByText('UP', { exact: true });
+  await screen.findByText('UP', { exact: true, selector: 'span' });
   fireEvent.click(button('Check Now'));
   expect(await screen.findByRole('heading', { name: 'Manual check result' })).toBeVisible();
   await screen.findByRole('button', { name: 'Retry statistics' });
@@ -204,15 +224,135 @@ it('refreshes once after explicit historical-attempt reconciliation without pres
     return config.url === statsPath ? fixture(config.params.range) : { monitor: saved };
   };
   open();
-  await screen.findByText('UP', { exact: true });
+  await screen.findByText('UP', { exact: true, selector: 'span' });
   fireEvent.click(button('Check Now'));
   const reconcile = await screen.findByRole('button', { name: 'Check result' });
   expect(statistics()).toHaveLength(1);
   fireEvent.click(reconcile);
   expect(await screen.findByText('This check was for a previous target revision.')).toBeVisible();
   await waitFor(() => expect(statistics()).toHaveLength(2));
-  expect(await screen.findByText('UP', { exact: true })).toBeVisible();
+  await waitFor(() => expect(historyRequests()).toHaveLength(2));
+  expect(await screen.findByText('UP', { exact: true, selector: 'span' })).toBeVisible();
   expect(calls.filter(({ method }) => method === 'post')).toHaveLength(1);
+});
+
+it('validates history against the requested window, owner monitor, filters, timings and page bounds', async () => {
+  const row = historyRow();
+  handleHistory = () => historyPage('24h', [row]);
+  expect(await listMonitorChecks(owner.id, id, {})).toEqual(historyPage('24h', [row]));
+  for (const invalid of [
+    historyPage('7d', [row]), historyPage('24h', [{ ...row, monitorId: secondId }]),
+    historyPage('24h', [{ ...row, isHistorical: true }]), historyPage('24h', [{ ...row, responseTimeMs: 31 }]),
+    historyPage('24h', [{ ...row, checkedAt: '2026-12-06T12:30:00.000000Z' }]),
+    historyPage('24h', [{ ...row, failureCode: 'PRIVATE_ERROR' }]),
+    historyPage('24h', [row], 'opaque'), historyPage('24h', [row, row]),
+  ]) {
+    handleHistory = () => invalid;
+    await expect(listMonitorChecks(owner.id, id, {})).rejects.toThrow();
+  }
+});
+
+it('renders history sources, seconds, previous targets, unavailable metrics and safe reasons', async () => {
+  handleHistory = ({ params }) => params.revision === 'all' ? historyPage('24h', [
+    historyRow(2, { source: 'SCHEDULED' }),
+    historyRow(1, { isHistorical: true, outcome: 'UNKNOWN', statusCode: null, responseTimeMs: null, failureCode: 'DNS_UNAVAILABLE' }),
+  ]) : historyPage();
+  open();
+  const revision = await screen.findByLabelText('Target revision');
+  fireEvent.change(revision, { target: { value: 'all' } });
+  const rows = within(await historySection().findByRole('list', { name: 'Monitor check history' }));
+  for (const label of ['Manual', 'Scheduled', 'Previous target', 'DNS was temporarily unavailable.', '0 ms']) {
+    expect(rows.getByText(label, { exact: true })).toBeVisible();
+  }
+  expect(rows.getAllByText('—')).toHaveLength(3);
+  expect(rows.getAllByText(/:42.*UTC/)).toHaveLength(2);
+});
+
+it('keeps opaque Previous and Next cursors, resets on filters, and auto-recovers stale revisions', async () => {
+  const first = Array.from({ length: 20 }, (_, index) => historyRow(20 - index));
+  let stale = false;
+  handleHistory = (config) => {
+    if (config.params.cursor && stale) fail(config, 409, 'STALE_HISTORY_CURSOR', 'The target changed.');
+    return config.params.cursor || config.params.range === '7d'
+      ? historyPage(config.params.range) : historyPage('24h', first, 'opaque_cursor');
+  };
+  open();
+  const next = await screen.findByRole('button', { name: 'Next' });
+  await waitFor(() => expect(next).toBeEnabled());
+  fireEvent.click(next);
+  await historySection().findByText(/No checks match/);
+  expect(button('Next')).toBeDisabled();
+  fireEvent.click(button('Previous'));
+  await waitFor(() => expect(next).toBeEnabled());
+  stale = true;
+  fireEvent.click(next);
+  expect(await screen.findByText(/returned to the first page/)).toBeVisible();
+  await waitFor(() => expect(button('Next')).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('History range'), { target: { value: '7d' } });
+  await historySection().findByText(/No checks match/);
+  expect(historyRequests().map(({ params }) => [params.range, params.cursor])).toEqual([
+    ['24h', undefined], ['24h', 'opaque_cursor'], ['24h', undefined], ['24h', 'opaque_cursor'], ['24h', undefined], ['7d', undefined],
+  ]);
+  expect(statistics()).toHaveLength(1);
+});
+
+it('blocks history controls during Retry-After and refreshes after a confirmed manual result without replay', async () => {
+  let attempt;
+  handle = (config, data) => {
+    if (config.method === 'post') {
+      attempt = data.attemptId;
+      return check(attempt, 'DOWN');
+    }
+    return config.url === statsPath ? fixture(config.params.range) : { monitor: saved };
+  };
+  handleHistory = (config) => {
+    if (historyRequests().length === 1) fail(config, 429, 'RATE_LIMITED', 'Too many history requests.', { 'retry-after': '2' });
+    fail(config, 503, 'SERVICE_UNAVAILABLE', 'History unavailable.');
+  };
+  open();
+  await screen.findByRole('region', { name: 'Check History' });
+  await historySection().findByText('Too many history requests.');
+  expect(button('Retry history')).toBeDisabled();
+  expect(button('Previous')).toBeDisabled();
+  expect(screen.getByLabelText('History range')).toBeDisabled();
+  fireEvent.click(button('Check Now'));
+  expect(await screen.findByRole('heading', { name: 'Manual check result' })).toBeVisible();
+  expect(historyRequests()).toHaveLength(1);
+  expect(await historySection().findByText('History unavailable.', {}, { timeout: 3500 })).toBeVisible();
+  expect(historyRequests()).toHaveLength(2);
+  expect(calls.filter(({ method }) => method === 'post')).toHaveLength(1);
+  expect(screen.getByRole('heading', { name: 'Manual check result' })).toBeVisible();
+  expect(button('Edit')).toBeEnabled();
+});
+
+it('discards old history after a filter, monitor and account change', async () => {
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  handleHistory = (config) => {
+    if (cookieOwner === other) fail(config, 404, 'MONITOR_NOT_FOUND', 'Monitor not found.');
+    if (config.url !== historyPath) return second.promise;
+    return config.params.range === '24h' ? first.promise : historyPage('7d');
+  };
+  handle = (config) => {
+    if (cookieOwner === other) fail(config, 404, 'MONITOR_NOT_FOUND', 'Monitor not found.');
+    const monitor = config.url.includes(secondId) ? { ...saved, id: secondId, name: 'Second monitor' } : saved;
+    return config.url.endsWith('/stats') ? fixture(config.params.range, 'Pending', monitor) : { monitor };
+  };
+  open();
+  const range = await screen.findByLabelText('History range');
+  await waitFor(() => expect(historyRequests()).toHaveLength(1));
+  fireEvent.change(range, { target: { value: '7d' } });
+  expect(historyRequests()[0].signal.aborted).toBe(true);
+  first.resolve(historyPage('24h', [historyRow()]));
+  await historySection().findByText(/No checks match/);
+  fireEvent.click(screen.getByRole('link', { name: 'Other monitor' }));
+  await waitFor(() => expect(historyRequests()).toHaveLength(3));
+  cookieOwner = other;
+  act(() => store.dispatch(sessionAuthenticated(other)));
+  expect(historyRequests()[2].signal.aborted).toBe(true);
+  second.resolve(historyPage('24h', [historyRow(1, { monitorId: secondId })]));
+  await screen.findByRole('button', { name: 'Retry loading monitor' });
+  expect(screen.queryByRole('region', { name: 'Check History' })).not.toBeInTheDocument();
 });
 
 it('refreshes both snapshots after target edit, pause and resume, and leaves after permanent deletion', async () => {
@@ -225,16 +365,17 @@ it('refreshes both snapshots after target edit, pause and resume, and leaves aft
     return config.url === statsPath ? fixture(config.params.range) : { monitor: saved };
   };
   open();
-  await screen.findByText('UP', { exact: true });
+  await screen.findByText('UP', { exact: true, selector: 'span' });
   fireEvent.change(screen.getByLabelText('Time range'), { target: { value: '7d' } });
-  await screen.findByText('UP', { exact: true });
+  await screen.findByText('UP', { exact: true, selector: 'span' });
   fireEvent.click(button('Edit'));
   const dialog = within(screen.getByRole('dialog'));
   fireEvent.change(dialog.getByLabelText(/Target URL/), { target: { value: 'https://example.com/new' } });
   fireEvent.click(dialog.getByRole('button', { name: /Save/ }));
   expect(await screen.findByText('https://example.com/new')).toBeVisible();
   expect(await screen.findByText('Pending', { exact: true })).toBeVisible();
-  expect(screen.queryByText('UP', { exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByText('UP', { exact: true, selector: 'span' })).not.toBeInTheDocument();
+  await waitFor(() => expect(historyRequests()).toHaveLength(2));
   fireEvent.click(button('Pause'));
   expect(await screen.findByRole('button', { name: 'Resume' })).toBeVisible();
   fireEvent.click(button('Resume'));
@@ -253,7 +394,7 @@ it('refreshes configuration after a statistics 404 and hides controls if ownersh
     return config.url === statsPath ? fixture(config.params.range) : { monitor: saved };
   };
   open();
-  await screen.findByText('UP', { exact: true });
+  await screen.findByText('UP', { exact: true, selector: 'span' });
   lost = true;
   fireEvent.click(button('Refresh statistics'));
   expect(await screen.findByRole('button', { name: 'Retry loading monitor' })).toBeVisible();
@@ -268,11 +409,11 @@ it('suppresses inconsistent snapshots until both are deliberately refreshed', as
     : { monitor: calls.filter(({ url }) => url === monitorPath).length === 1 ? saved : changed };
   open();
   expect(await screen.findByText(/configuration and statistics disagree/)).toBeVisible();
-  expect(screen.queryByText('UP', { exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByText('UP', { exact: true, selector: 'span' })).not.toBeInTheDocument();
   expect(button('Edit')).toBeEnabled();
   fireEvent.click(button('Refresh statistics'));
   expect(await screen.findByRole('heading', { name: changed.name })).toBeVisible();
-  expect(await screen.findByText('UP', { exact: true })).toBeVisible();
+  expect(await screen.findByText('UP', { exact: true, selector: 'span' })).toBeVisible();
   expect(button('Resume')).toBeEnabled();
 });
 
@@ -293,7 +434,7 @@ it('keeps the deadline through configuration reloads and defers a mutation refre
   await screen.findByRole('button', { name: 'Resume' });
   expect(button('Retry statistics')).toBeDisabled();
   expect(statistics()).toHaveLength(1);
-  expect(await screen.findByText('UP', { exact: true }, { timeout: 3500 })).toBeVisible();
+  expect(await screen.findByText('UP', { exact: true, selector: 'span' }, { timeout: 3500 })).toBeVisible();
   expect(statistics()).toHaveLength(2);
 });
 
@@ -321,5 +462,5 @@ it('discards reads across monitor navigation and account changes', async () => {
   second.resolve(fixture('24h', 'UP', secondMonitor));
   await screen.findByRole('button', { name: 'Retry loading monitor' });
   expect(screen.queryByRole('heading', { name: secondMonitor.name })).not.toBeInTheDocument();
-  expect(screen.queryByText('UP', { exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByText('UP', { exact: true, selector: 'span' })).not.toBeInTheDocument();
 });

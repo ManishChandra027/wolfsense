@@ -12,9 +12,9 @@ const outcomeVariants = { UP: 'success', DOWN: 'danger', UNKNOWN: 'warning' };
 function LatestObservation({ monitor }) {
   const { latestOutcome, latestCheckAt, latestStatusCode, latestResponseTimeMs, latestFailureCode } = monitor;
   return (
-    <Card className="grid min-w-0 gap-3">
+    <Card className="grid min-w-0 gap-3" role="region" aria-labelledby="latest-observation-title">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold">Latest observed availability</h2>
+        <h2 id="latest-observation-title" className="text-lg font-semibold">Latest observed availability</h2>
         <StatusBadge variant={outcomeVariants[latestOutcome]}>{latestOutcome ?? 'Pending'}</StatusBadge>
       </div>
       {latestCheckAt ? (

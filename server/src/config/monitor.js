@@ -15,6 +15,7 @@ export const monitorPolicy = {
     maxConcurrent: 10,
   },
   pagination: { defaultLimit: 10, maxLimit: 20 },
+  historyPagination: { defaultLimit: 20, maxLimit: 50 },
   manualCheck: { cooldownMs: 60_000, maxConcurrent: 5, maxCooldownEntries: 120 },
   scheduler: {
     pollMs: 5_000,

@@ -284,7 +284,7 @@ it('starts one check on demand, disables conflicting actions, and displays confi
   const [{ data, url, csrf }] = recorded('post');
   expect({ data, url, csrf }).toEqual({ data: { attemptId: expect.any(String) }, url: checkPath, csrf: '1' });
   pending.resolve(checkResult(data.attemptId));
-  expect(await screen.findByText('UP')).toBeVisible();
+  expect(await screen.findByText('UP', { selector: 'span' })).toBeVisible();
   expect(screen.getByText('200')).toBeVisible();
   expect(screen.getAllByText('12 ms')).toHaveLength(2);
   expect(button(/Check again in 60s/)).toBeDisabled();
@@ -308,7 +308,7 @@ it.each([
     ? checkResult(data.attemptId, { outcome, ...changes }) : envelope({ monitor: first });
   open(route + '/' + first.id);
   await user.click(await screen.findByRole('button', { name: 'Check Now' }));
-  expect(await screen.findByText(outcome)).toBeVisible();
+  expect(await screen.findByText(outcome, { selector: 'span' })).toBeVisible();
   expect(screen.getByText(reason)).toBeVisible();
   expect(screen.getByText('Active')).toBeVisible();
 });
@@ -376,6 +376,6 @@ it('discards a pending check response when the account changes', async () => {
     pending.resolve(checkResult(recorded('post')[0].data.attemptId));
   });
   expect(await screen.findByRole('button', { name: 'Check Now' })).toBeEnabled();
-  expect(screen.queryByText('UP')).not.toBeInTheDocument();
+  expect(screen.queryByText('UP', { selector: 'span' })).not.toBeInTheDocument();
   expect(recorded('post')).toHaveLength(1);
 });

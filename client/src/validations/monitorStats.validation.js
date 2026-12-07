@@ -40,6 +40,15 @@ export function isCheckObservation({ outcome, statusCode, responseTimeMs, failur
   return outcome === 'DOWN' && failureCode !== 'REDIRECT_NOT_FOLLOWED' && failureCode !== 'HTTP_STATUS_ERROR';
 }
 
+export const storedCheckFields = {
+  id: z.uuid(), monitorId: z.uuid(), ...checkObservationFields,
+  durationMs: z.int32().nonnegative(), checkedAt: z.iso.datetime(), isHistorical: z.boolean(),
+};
+
+export function isStoredCheck(check) {
+  return isCheckObservation(check) && (check.responseTimeMs === null || check.responseTimeMs <= check.durationMs);
+}
+
 function hasConsistentMetrics(row) {
   return (row.upChecks + row.downChecks > 0) === (row.uptimePercentage !== null) &&
     (row.responseSampleCount > 0) === (row.averageResponseTimeMs !== null);

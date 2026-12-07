@@ -125,7 +125,7 @@ async function browserCheck(owner, desktop, mobile) {
         await page.goto(origin + dashboard + '/' + item.id);
         await page.getByRole('heading', { name: item.name }).waitFor();
         await page.getByRole('button', { name: 'Check Now' }).click();
-        await page.getByText(expected, { exact: true }).waitFor();
+        await page.getByRole('region', { name: 'Manual check result' }).getByText(expected, { exact: true }).waitFor();
         await page.getByRole('heading', { name: 'Manual check result' }).waitFor();
         assert.equal(callsFor(item), 1);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));

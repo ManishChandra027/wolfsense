@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { runForMonitorAccount } from '../features/auth/sessionCoordinator.js';
 import { api } from '../lib/axios.js';
 import { normalizeApiError, PublicApiError } from '../lib/apiHandler.js';
-import { checkObservationFields, dashboardStatsFor, isCheckObservation, monitorStatsFor } from '../validations/monitorStats.validation.js';
+import { dashboardStatsFor, isStoredCheck, monitorStatsFor, storedCheckFields } from '../validations/monitorStats.validation.js';
+import { monitorHistoryFor } from '../validations/monitorHistory.validation.js';
 
 const monitorId = z.uuid();
 const monitor = z.object({
@@ -20,10 +21,8 @@ const success = z.object({ success: z.literal(true), message: z.string() });
 const path = '/monitors';
 const manualCheckUnavailable = new Set(['MONITOR_EXECUTION_DISABLED', 'MONITOR_CHECK_BUSY', 'MONITOR_CHECK_CANCELLED']);
 const checkResult = z.strictObject({
-  id: monitorId, monitorId, source: z.literal('MANUAL'), ...checkObservationFields,
-  durationMs: z.int32().nonnegative(),
-  checkedAt: z.iso.datetime(), isHistorical: z.boolean(),
-}).refine((check) => isCheckObservation(check) && (check.responseTimeMs === null || check.responseTimeMs <= check.durationMs));
+  ...storedCheckFields, source: z.literal('MANUAL'),
+}).refine(isStoredCheck);
 
 function detailPath(id) {
   if (!monitorId.safeParse(id).success) {
@@ -62,6 +61,8 @@ export const getMonitor = async (userId, id, signal) =>
     detail.refine(({ monitor }) => monitor.id === id.toLowerCase()), signal);
 export const getMonitorStats = async (userId, id, range, signal) =>
   request(userId, { method: 'get', url: detailPath(id) + '/stats', params: { range } }, monitorStatsFor(id, range), signal);
+export const listMonitorChecks = async (userId, id, params = {}, signal) =>
+  request(userId, { method: 'get', url: detailPath(id) + '/checks', params }, monitorHistoryFor(id, params), signal);
 export const createMonitor = (userId, data, signal) => request(userId, { method: 'post', url: path, data }, detail, signal);
 export const updateMonitor = async (userId, id, data, signal) => request(userId, { method: 'patch', url: detailPath(id), data }, detail, signal);
 export const deleteMonitor = async (userId, id, signal) => request(userId, { method: 'delete', url: detailPath(id) }, undefined, signal);

@@ -1,9 +1,24 @@
 import { z } from 'zod';
 import { monitorCheckFailures, monitorHttpFailureCode, monitorPolicy } from '../config/monitor.js';
 import { withTransaction } from '../db/transaction.js';
-import { insertMonitorCheck } from '../repositories/monitor-check.repository.js';
+import { insertMonitorCheck, readOwnerMonitorHistory } from '../repositories/monitor-check.repository.js';
 import { findOwnerMonitorCheckSnapshot } from '../repositories/monitor.repository.js';
 import { ApiError } from '../utils/ApiError.js';
+import { encodeHistoryCursor } from '../utils/monitorHistoryCursor.js';
+
+export async function listMonitorChecks(userId, monitorId, options) {
+  const { range, limit, revision, cursor } = options;
+  const rows = await readOwnerMonitorHistory(userId, monitorId, options);
+  if (!rows.length) throw new ApiError(404, 'Monitor not found.', 'MONITOR_NOT_FOUND');
+  const [{ targetRevision, from, to }] = rows;
+  if (cursor && revision === 'current' && cursor.targetRevision !== targetRevision) {
+    throw new ApiError(409, 'The target changed. Return to the first page of check history.', 'STALE_HISTORY_CURSOR');
+  }
+  const checks = rows.slice(0, limit).map(({ check }) => check).filter(Boolean);
+  const hasMore = rows.length > limit;
+  const nextCursor = hasMore ? encodeHistoryCursor(monitorId, checks.at(-1), options, targetRevision) : null;
+  return { checks, pagination: { limit, hasMore, nextCursor }, range, from, to };
+}
 
 const sourceSchema = z.enum(['MANUAL', 'SCHEDULED']);
 const uuidSchema = z.uuid();
