@@ -9,7 +9,7 @@ export default function AuthLayout({ children }) {
     <div className="mx-auto max-w-md px-4 pt-6 pb-14 sm:px-6 sm:pt-10">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <Brand />
-        <ThemeSwitcher />
+        <ThemeSwitcher compact />
       </header>
       <main className="mt-6 sm:mt-8">
         <Suspense fallback={<Loader label="Loading page" className="m-5" />}>

@@ -90,6 +90,9 @@ it('renders backend uptime, a zero response, paused status, snapshot, monitor li
   expect(within(summary.parentElement).getByText('77.14%')).toBeVisible();
   expect(screen.getAllByText('0 ms').length).toBeGreaterThanOrEqual(2);
   expect(screen.getByRole('link', { name: 'Checkout API' })).toHaveAttribute('href', '/dashboard/monitors/' + id);
+  const monitorTable = within(screen.getByRole('table', { name: 'Monitor summaries' }));
+  expect(monitorTable.getByRole('columnheader', { name: 'Configuration' })).toBeInTheDocument();
+  expect(monitorTable.getByRole('columnheader', { name: 'Latest result' })).toBeInTheDocument();
   expect(screen.getAllByText('Paused').length).toBeGreaterThanOrEqual(1);
   fireEvent.click(await screen.findByText('View response time data', {}, { timeout: 5000 }));
   const chartTable = screen.getByRole('table', { name: 'Response time buckets in UTC' });
@@ -102,6 +105,7 @@ it('aborts an obsolete range read, refreshes only the current range, and rejects
   const first = Promise.withResolvers();
   handle = ({ params }) => params.range === '24h' ? first.promise : fixture(params.range);
   open();
+  expect(await screen.findByText('Loading monitoring statistics')).toBeVisible();
   await waitFor(() => expect(requests).toHaveLength(1));
   expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Time range'), { target: { value: '7d' } });

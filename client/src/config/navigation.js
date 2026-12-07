@@ -1,5 +1,5 @@
 import {
-  Bell, Bot, ChartNoAxesCombined, FileText, GitBranch, HeartPulse, LayoutDashboard,
+  Bell, Bot, FileText, GitBranch, HeartPulse, LayoutDashboard,
   ListTodo, Plug, Radio, Server, Settings,
 } from 'lucide-react';
 import { matchPath } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { matchPath } from 'react-router-dom';
 export const dashboardPath = '/dashboard';
 export const monitorsPath = '/dashboard/monitors';
 export const settingsPath = '/dashboard/settings';
+export const legacyAnalyticsPath = '/dashboard/analytics';
 
 export const navigationGroups = [
   {
@@ -16,14 +17,11 @@ export const navigationGroups = [
       {
         path: monitorsPath, label: 'Monitors', Icon: HeartPulse, status: 'available', matchChildren: true,
       },
-      {
-        path: '/dashboard/analytics', label: 'Analytics', Icon: ChartNoAxesCombined, status: 'planned', version: 'V1',
-        description: 'Review uptime and response-time trends from recorded checks.',
-      },
+      { path: settingsPath, label: 'Settings', Icon: Settings, status: 'available' },
     ],
   },
   {
-    label: 'Platform',
+    label: 'Planned modules',
     items: [
       {
         path: '/dashboard/incidents', label: 'Incidents', Icon: ListTodo, status: 'planned', version: 'V3',
@@ -56,14 +54,6 @@ export const navigationGroups = [
       {
         path: '/dashboard/ai-assistant', label: 'AI Assistant', Icon: Bot, status: 'planned', version: 'V8',
         description: 'Get help interpreting incident context and operational signals.',
-      },
-    ],
-  },
-  {
-    label: 'Preferences',
-    items: [
-      {
-        path: settingsPath, label: 'Settings', Icon: Settings, status: 'available',
       },
     ],
   },

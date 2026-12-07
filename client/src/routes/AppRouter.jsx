@@ -1,6 +1,6 @@
 import { lazy } from 'react';
-import { Route, Routes } from 'react-router-dom';
-import { dashboardPath, monitorsPath, plannedModules, settingsPath } from '../config/navigation.js';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { dashboardPath, legacyAnalyticsPath, monitorsPath, plannedModules, settingsPath } from '../config/navigation.js';
 import AuthLayout from '../layouts/AuthLayout.jsx';
 import DashboardLayout from '../layouts/DashboardLayout.jsx';
 import MainLayout from '../layouts/MainLayout.jsx';
@@ -45,6 +45,7 @@ export default function AppRouter() {
           <Route path={monitorsPath} element={<Monitors />} />
           <Route path={`${monitorsPath}/:monitorId`} element={<MonitorDetails />} />
           <Route path={settingsPath} element={<Settings />} />
+          <Route path={legacyAnalyticsPath} element={<Navigate to={dashboardPath} replace />} />
           {plannedModules.map((module) => (
             <Route key={module.path} path={module.path} element={<ComingSoon module={module} />} />
           ))}

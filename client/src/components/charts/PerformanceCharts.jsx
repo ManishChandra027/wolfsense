@@ -26,7 +26,7 @@ function ChartTooltip({ active, payload, metric }) {
 function PerformanceChart({ metric, series, interval }) {
   const hasSamples = series.some((bucket) => bucket[metric.key] !== null);
   return (
-    <Card className="min-w-0">
+    <Card compact className="min-w-0">
       <h3 className="text-base font-semibold">{metric.title}</h3>
       {hasSamples ? (
         <figure className="mt-3 min-w-0" aria-label={metric.title + ' over time in UTC'}>
@@ -46,8 +46,8 @@ function PerformanceChart({ metric, series, interval }) {
         </figure>
       ) : <p className="mt-3 text-sm text-secondary-foreground">No {metric.title.toLowerCase()} samples in this range.</p>}
       {series.length > 0 && (
-        <details className="mt-4 border-t border-border pt-3">
-          <summary className="cursor-pointer text-sm font-medium text-primary">View {metric.title.toLowerCase()} data</summary>
+        <details className="mt-3 border-t border-border">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-primary">View {metric.title.toLowerCase()} data</summary>
           <table className="mt-2 w-full table-fixed text-left text-xs">
             <caption className="sr-only">{metric.title} buckets in UTC</caption>
             <thead><tr><th scope="col" className="p-1">Bucket start</th><th scope="col" className="p-1">Value</th><th scope="col" className="p-1">Samples</th></tr></thead>

@@ -12,8 +12,8 @@ export function MonitorButtons({ monitor, actions, disabled: blocked, hideDelete
   const disabled = blocked || actions.busy || actions.uncertain;
   return (
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" disabled={disabled} onClick={() => actions.open('edit', monitor)}>Edit</Button>
-      <Button size="sm" variant="outline" disabled={disabled} onClick={() => actions.setActive(monitor)}>
+      <Button variant="outline" disabled={disabled} onClick={() => actions.open('edit', monitor)}>Edit</Button>
+      <Button variant="outline" disabled={disabled} onClick={() => actions.setActive(monitor)}>
         {monitor.isActive ? 'Pause' : 'Resume'}
       </Button>
       {!hideDelete && <MonitorDeleteButton monitor={monitor} actions={actions} disabled={disabled} />}
@@ -22,7 +22,7 @@ export function MonitorButtons({ monitor, actions, disabled: blocked, hideDelete
 }
 
 export function MonitorDeleteButton({ monitor, actions, disabled }) {
-  return <Button size="sm" variant="ghost" className="text-danger"
+  return <Button variant="ghost" className="text-error-foreground"
     disabled={disabled || actions.busy || actions.uncertain} onClick={() => actions.open('delete', monitor)}>Delete</Button>;
 }
 

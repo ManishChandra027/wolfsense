@@ -10,11 +10,11 @@ export default function StatsControls({ range, setRange, loading, waiting, failu
         <label className="grid gap-1 text-sm font-medium">
           Time range
           <select value={range} disabled={waiting} onChange={(event) => setRange(event.target.value)}
-            className="min-h-10 rounded-md border border-control-border bg-surface px-3 text-foreground disabled:text-secondary-foreground">
+            className="min-h-11 rounded-md border border-control-border bg-surface px-3 text-foreground disabled:text-secondary-foreground">
             {Object.entries(dashboardRanges).map(([value, { label }]) => <option value={value} key={value}>{label}</option>)}
           </select>
         </label>
-        <Button variant="outline" icon={<RefreshCw />} disabled={loading || waiting} onClick={reload}>
+        <Button size="lg" variant="outline" icon={<RefreshCw />} disabled={loading || waiting} onClick={reload}>
           {failure ? 'Retry' + label : 'Refresh' + label}
         </Button>
       </div>

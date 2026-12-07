@@ -35,26 +35,27 @@ export default function MonitorCheckHistory({ history, mismatch }) {
   const { data, loading, waiting, failure, notice, hasPrevious } = history;
   const blocked = waiting || loading;
   return (
-    <Card className="grid min-w-0 gap-4" role="region" aria-labelledby="check-history-title">
+    <Card compact className="grid min-w-0 gap-3" role="region" aria-labelledby="check-history-title">
       <h2 id="check-history-title" className="text-lg font-semibold">Check History</h2>
-      <div className="flex flex-wrap items-end gap-2">
+      <div className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
         {filters.map(([name, label, options]) => (
-          <label key={name} className="grid gap-1 text-sm font-medium">
+          <label key={name} className="grid min-w-0 gap-1 text-sm font-medium">
             {label}
             <select value={history.filters[name]} disabled={waiting}
               onChange={(event) => history.changeFilter(name, event.target.value)}
-              className="min-h-10 rounded-md border border-control-border bg-surface px-3 text-foreground disabled:text-secondary-foreground">
+              className="min-h-11 w-full min-w-0 rounded-md border border-control-border bg-surface px-2 text-foreground disabled:text-secondary-foreground sm:px-3">
               {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
             </select>
           </label>
         ))}
-        <Button variant="outline" disabled={blocked} onClick={history.refreshFirst}>{failure ? 'Retry history' : 'Refresh history'}</Button>
+        <Button size="lg" variant="outline" className="col-span-full justify-self-start" disabled={blocked}
+          onClick={history.refreshFirst}>{failure ? 'Retry history' : 'Refresh history'}</Button>
       </div>
       {mismatch && <p role="status" className="text-sm text-secondary-foreground">The saved target and history disagree. Refresh history to reload the snapshots.</p>}
       {notice && <p role="status" className="text-sm text-secondary-foreground">{notice}</p>}
       {loading && <Loader label="Loading check history" />}
       {failure && <AuthError failure={waiting ? failure : { ...failure, retryAfterSeconds: null }} />}
-      {data?.checks.length === 0 && <p className="text-sm text-secondary-foreground">No checks match these filters on this page.</p>}
+      {data?.checks.length === 0 && <p className="rounded-md bg-elevated p-3 text-sm text-secondary-foreground">No checks match these filters on this page.</p>}
       {data?.checks.length > 0 && (
         <>
           <table className="hidden w-full table-fixed text-left text-sm xl:table" aria-label="Monitor check history">
@@ -63,7 +64,7 @@ export default function MonitorCheckHistory({ history, mismatch }) {
             ))}</tr></thead>
             <tbody className="divide-y divide-border">
               {data.checks.map((check) => <tr key={check.id}>{checkCells(check).map((value, index) => (
-                <td key={columns[index]} className="p-2 align-top wrap-anywhere">{value}</td>
+                <td key={columns[index]} className="px-2 py-2.5 align-top tabular-nums wrap-anywhere">{value}</td>
               ))}</tr>)}
             </tbody>
           </table>
@@ -72,9 +73,9 @@ export default function MonitorCheckHistory({ history, mismatch }) {
               <li key={check.id} className="rounded-md border border-border p-3">
                 <dl className="grid grid-cols-2 gap-2 text-sm">
                   {checkCells(check).map((value, index) => (
-                    <div key={columns[index]} className="first:col-span-2 last:col-span-2">
-                      <dt className="font-medium">{columns[index]}</dt>
-                      <dd className="wrap-anywhere text-secondary-foreground">{value}</dd>
+                    <div key={columns[index]} className="min-w-0 first:col-span-2 last:col-span-2">
+                      <dt className="text-xs font-medium text-secondary-foreground">{columns[index]}</dt>
+                      <dd className="mt-0.5 tabular-nums wrap-anywhere">{value}</dd>
                     </div>
                   ))}
                 </dl>

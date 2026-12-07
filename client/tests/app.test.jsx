@@ -23,8 +23,10 @@ function renderRoute(path) {
 
 it('renders the WolfSense home route', () => {
   renderRoute('/');
-  expect(screen.getByRole('main')).toContainElement(screen.getByRole('heading', { name: 'WolfSense', level: 1 }));
-  expect(screen.getByText('Application monitoring and DevOps platform.')).toBeVisible();
+  expect(screen.getByRole('main')).toContainElement(screen.getByRole('heading', { name: /Monitor the endpoints/, level: 1 }));
+  expect(screen.getByText(/Track HTTP uptime and response times/)).toBeVisible();
+  expect(screen.getByText('Example data')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Investigate changes' })).toBeVisible();
 });
 
 it('uses one themed notification region while theme changes leave auth and networking alone', async () => {
@@ -69,7 +71,7 @@ it('renders a fallback for unknown routes and lets a keyboard user return home',
   await user.tab();
   expect(back).toHaveFocus();
   await user.keyboard('{Enter}');
-  expect(screen.getByRole('heading', { name: 'WolfSense' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: /Monitor the endpoints/ })).toBeVisible();
 });
 
 it('initializes the shared auth state without assuming the user is signed out', () => {

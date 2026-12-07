@@ -21,14 +21,14 @@ function Overview({ user }) {
   const { data, failure, loading, reload, waiting } = useMonitorData(read, { respectRetryAfter: true });
 
   return (
-    <section className="grid min-w-0 gap-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <section className="grid min-w-0 gap-4 sm:gap-5">
+      <header className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Overview</h1>
           <p className="mt-1 break-words text-secondary-foreground">Welcome, {user.fullName}.</p>
         </div>
         <Link to={monitorsPath}
-          className="inline-flex min-h-10 items-center rounded-md border border-control-border px-3 text-sm font-medium hover:bg-control-hover">Open Monitors</Link>
+          className="inline-flex min-h-11 items-center rounded-md border border-control-border px-3 text-sm font-medium hover:bg-control-hover">Open Monitors</Link>
       </header>
       <StatsControls {...{ range, setRange, loading, failure, reload, waiting }} />
       {loading && <Loader label="Loading monitoring statistics" />}
@@ -37,9 +37,9 @@ function Overview({ user }) {
           <OverviewStats summary={data.summary} />
           <AvailabilityBreakdown summary={data.summary} />
           {data.monitors.length === 0 ? (
-            <Card>
+            <Card compact>
               <h2 className="text-lg font-semibold">No monitors yet</h2>
-              <p className="mt-1 text-secondary-foreground">Add a monitor to start tracking an endpoint.</p>
+              <p className="mt-1 text-secondary-foreground">Open Monitors and add an endpoint to start recording checks.</p>
             </Card>
           ) : (
             <>

@@ -5,8 +5,8 @@ export function AuthFormShell({ title, description, children }) {
   return (
     <Card>
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-      {description && <p className="mt-2 break-words text-secondary-foreground">{description}</p>}
-      <div className="mt-5">{children}</div>
+      {description && <p className="mt-2 wrap-anywhere text-secondary-foreground">{description}</p>}
+      <div className="mt-4 sm:mt-5">{children}</div>
     </Card>
   );
 }

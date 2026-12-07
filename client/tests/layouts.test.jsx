@@ -54,14 +54,25 @@ function mockNativeDialog() {
 afterEach(() => localStorage.removeItem('wolfsense-theme'));
 
 it('loads a planned module lazily while leaving the dashboard shell rendered', async () => {
-  renderDashboard('/dashboard/analytics');
+  renderDashboard('/dashboard/incidents');
   expect(screen.getByRole('status')).toHaveTextContent('Loading page');
   const navigation = dashboardNav();
-  expect(within(navigation).getByRole('link', { name: 'Analytics, planned' })).toHaveAttribute('aria-current', 'page');
-  expect(await heading('Analytics')).toBeVisible();
+  expect(within(navigation).getByRole('link', { name: 'Incidents, planned' })).toHaveAttribute('aria-current', 'page');
+  expect(await heading('Incidents')).toBeVisible();
   expect(dashboardNav()).toBe(navigation);
   expect(screen.getByRole('heading', { name: 'Coming soon' })).toBeVisible();
-  expect(screen.getByText('Planned for V1')).toBeVisible();
+  expect(screen.getByText('Planned for V3')).toBeVisible();
+});
+
+it('redirects the old Analytics route to the real Overview without a planned Analytics entry', async () => {
+  renderDashboard('/dashboard/analytics');
+  expect(await heading('Overview')).toBeVisible();
+  const navigation = within(dashboardNav());
+  expect(navigation.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  expect(navigation.queryByRole('link', { name: /Analytics/ })).not.toBeInTheDocument();
+  const plannedModules = navigation.getByLabelText('Planned modules').closest('details');
+  expect(plannedModules).not.toHaveAttribute('open');
+  expect(within(plannedModules).getByRole('link', { name: 'Incidents, planned', hidden: true })).toHaveAttribute('href', '/dashboard/incidents');
 });
 
 it('uses the public header and waits for a confirmed session before showing account navigation', () => {
@@ -73,12 +84,15 @@ it('uses the public header and waits for a confirmed session before showing acco
   act(() => { store.dispatch(sessionEnded()); });
   expect(within(header).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
   expect(within(header).getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/signup');
+  expect(within(screen.getByRole('main')).getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/signup');
 
   act(() => { store.dispatch(sessionAuthenticated({ ...account, isEmailVerified: false })); });
   expect(within(header).getByRole('link', { name: 'Verify email' })).toHaveAttribute('href', '/verify-email');
+  expect(within(screen.getByRole('main')).getByRole('link', { name: 'Verify your email' })).toHaveAttribute('href', '/verify-email');
 
   act(() => { store.dispatch(sessionAuthenticated(account)); });
   expect(within(header).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard');
+  expect(within(screen.getByRole('main')).getByRole('link', { name: 'Open dashboard' })).toHaveAttribute('href', '/dashboard');
 });
 
 it('renders one set of auth layout landmarks and branding on recovery pages', async () => {
@@ -157,6 +171,7 @@ it('closes the drawer after choosing a module and returns focus to its opener', 
   await heading('Overview');
   const { opener, dialog } = mockNativeDialog();
   await user.click(opener);
+  await user.click(within(dialog).getByLabelText('Planned modules'));
   await user.click(within(dialog).getByRole('link', { name: 'Integrations, planned' }));
   expect(await heading('Integrations')).toBeVisible();
   expect(dialog.open).toBe(false);

@@ -41,7 +41,8 @@ export default function DashboardLayout() {
       <div className="min-w-0 flex-1">
         <DashboardHeader pathname={pathname} drawerId={drawerId} menuButtonRef={menuButtonRef}
           onOpenNavigation={() => dialogRef.current.showModal()} />
-        <main ref={mainRef} id="dashboard-content" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <main ref={mainRef} id="dashboard-content" tabIndex={-1}
+          className="mx-auto max-w-7xl scroll-mt-20 px-4 py-5 sm:px-6 sm:py-6">
           <Suspense fallback={<Loader label="Loading page" />}>
             <Outlet />
           </Suspense>

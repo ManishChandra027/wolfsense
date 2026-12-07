@@ -121,15 +121,23 @@ Task 13 added 33 client tests for the auth screens, route guards, public state, 
 
 ### Application layouts and dashboard navigation
 
-`MainLayout` gives Home and the public fallback a shared header and account links based on the confirmed session. `AuthLayout` supplies the brand, theme switcher, and form width for authentication and session status screens. The existing verified-account guard wraps `DashboardLayout` and its index, module, and wildcard routes.
+`MainLayout` gives Home and the public fallback a shared header and account links based on the confirmed session. Home introduces HTTP(S) monitoring, manual and scheduled checks, response-time analytics, and check history. It labels its illustrative monitoring data as a sample and links guests to signup and sign-in. Signed-in users get a workspace or email verification link. `AuthLayout` supplies the brand, theme switcher, and form width for authentication and session status screens. The existing verified-account guard wraps `DashboardLayout` and its index, module, and wildcard routes.
 
-Overview links to Monitors. Analytics and the future Platform modules use one Coming Soon page with status and descriptions from `client/src/config/navigation.js`. The workspace uses a 248px sidebar at widths of 1024px and above. Collapse reduces it to a 64px icon rail. At narrower widths, the same navigation opens in a modal drawer. Escape, the close button, and following a link dismiss it and restore focus. The account menu links to [Settings](#account-settings) and uses the server-backed sign-out.
+Overview, Monitors, and Settings are the primary V1 workspace destinations. Overview shows account-wide charts, and Monitor Details shows charts and history for one monitor. The legacy `/dashboard/analytics` URL redirects to Overview inside the verified-account guard. The sidebar groups future modules under a collapsed Planned modules disclosure. They share a Coming Soon page driven by `client/src/config/navigation.js`. The workspace uses a 248px sidebar at widths of 1024px and above. Collapse reduces it to a 64px icon rail. At narrower widths, the same navigation opens in a modal drawer. Escape, the close button, and following a link dismiss it and restore focus. The account menu links to [Settings](#account-settings) and uses the server-backed sign-out.
 
 Authentication pages, Overview, and Coming Soon load on demand. The existing session bootstrap stays in the entry bundle, and the layout stays mounted while its child page loads. [Layout architecture](docs/architecture.md#application-layouts)
 
 The production JavaScript entry fell from 525.85 kB to 414.33 kB after splitting routes, or from 167.30 kB to 134.51 kB gzipped. The eight page chunks are 0.88–1.95 kB each. The forms share a 120.68 kB lazy validation chunk and Overview and Coming Soon share a 0.57 kB badge chunk. The build completed without the previous Vite size warning.
 
 Task 14 passed a clean client install, ESLint, 85 frontend tests, the production build, and 180 backend regression tests on Node.js 24. Chromium verification covered 1440px, 1024px, 768px, and 375px. It used the real Express API through Vite, a disposable PostgreSQL database, and fake mail to verify the test account. Checks included light and dark layouts, sidebar collapse, drawer keyboard focus and dismissal, direct nested URLs, session restoration on reload, long account details, and logout.
+
+#### V1 UI refinement verification
+
+Task 30 adds `client/tests/ui-refinement.live.js` for Chromium verification through Vite and Express. The fixture requires a freshly migrated loopback database named `wolfsense_ui_test`, `NODE_ENV=test`, `WOLFSENSE_UI_TEST_PORT` matching the database port, `MONITOR_EXECUTION_ENABLED=false`, `MONITOR_SCHEDULER_ENABLED=false`, and fake SMTP configuration. Set `WOLFSENSE_BROWSER_MODULE` to a local Playwright module entry and `WOLFSENSE_BROWSER_EXECUTABLE` to a local Chromium executable. Run `node client/tests/ui-refinement.live.js` from the repository root. Set `WOLFSENSE_UI_SCREENSHOTS` to a local directory to capture landing, sign-in, Overview, and Monitor Details at 375px and 1440px.
+
+The suite covers seven widths from 320px through 1920px, System theme resolution and explicit theme changes, long monitor names and targets, keyboard focus and dialog dismissal, chart data tables, sampled control sizes and contrast, and reduced motion. A 720px viewport checks the reflow width of a 1440px window at 200%. Release prerequisites for real SMTP delivery, the production network boundary, and operational recovery remain tracked in the [security verification report](docs/security-verification.md).
+
+On Node.js 24, the clean client install, ESLint, production build, 154 frontend tests, and 550 backend tests passed. Live suites covered responsive UI, Overview, Monitor Details, Check History, Settings, and the integrated two-account workflow. The production entry grew from 137.55 to 139.15 kB gzipped. Overview and Monitor Details still share one lazy 107.26 kB gzipped Recharts chunk.
 
 ## Set up PostgreSQL on Windows
 
@@ -785,7 +793,7 @@ The verified `/dashboard` route reads `GET /api/v1/monitors/stats` once per rang
 
 Overview shows real monitor totals, sample-based uptime, average HTTP latency, and check counts. The availability bar reports each active monitor's latest retained observation independently of the selected range, with paused monitors counted separately. Monitor links open the existing details pages. The snapshot timestamp comes from the API.
 
-Recharts renders separate response-time and uptime lines from the real UTC buckets. The charts preserve zero measurements and missing values, mark isolated observations, and leave gaps disconnected. Each chart has a keyboard-operable data table. The Overview route and the chart code both load on demand. The dedicated Analytics navigation entry remains planned.
+Recharts renders separate response-time and uptime lines from the real UTC buckets. The charts preserve zero measurements and missing values, mark isolated observations, and leave gaps disconnected. Each chart has a keyboard-operable data table. The Overview route and the chart code both load on demand.
 
 Task 25 used Recharts 3.11.3 and its React-matched `react-is` 19.3.1 peer. The production entry changed from 415.33 kB to 420.82 kB, or 134.93 kB to 137.05 kB gzipped. The Overview route changed from 1.33 kB to 9.09 kB, or 0.66 kB to 3.12 kB gzipped. The separate chart chunk is 386.93 kB, or 107.28 kB gzipped.
 

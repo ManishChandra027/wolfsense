@@ -54,11 +54,11 @@ Use semantic Tailwind utilities such as `bg-background`, `bg-surface`, `bg-eleva
 
 Inter Variable is self-hosted through Fontsource. The fallback is the system sans-serif stack. Use 12–13px for supporting text, 14px for interface labels, 14–16px for body text, 18–20px for section headings, and 24–30px for page headings. Use Tailwind's `tabular-nums` for columns or readings that need aligned digits. [Inter Variable](https://fontsource.org/fonts/inter/about)
 
-Use Tailwind's spacing scale. Buttons have 32px, 40px, or 44px minimum heights. Inputs are 40px high, with 16px text on narrow screens. Theme options have 44px targets and can wrap on narrow screens. Controls use 6px corners and cards use 8px corners with 20–24px padding.
+Use Tailwind's spacing scale. Buttons have 32px, 40px, or 44px minimum heights. Inputs are 40px high, with 16px text on narrow screens. Theme options have 44px targets and can wrap on narrow screens. Controls use 6px corners and cards use 8px corners. Use 16–20px padding for compact cards and 20–24px for standard cards.
 
 Keyboard focus uses a visible 2px semantic outline. Native radio controls expose the current selection and arrow-key behavior. Native labels and required flags describe form controls. Support and error text are linked with `aria-describedby`, and errors mark the input invalid and announce through an alert. The spinner animates only when motion is permitted. Contrast verification targets 4.5:1 for normal text and 3:1 for applicable control boundaries and focus indications. [WCAG 2.2 contrast requirements](https://www.w3.org/TR/WCAG22/#contrast-minimum)
 
-The lowest checked normal-text contrast was 5.19:1 in light and 4.88:1 in dark. Checked control boundaries and focus indicators reached at least 3.51:1 in light and 3.30:1 in dark. Browser verification sampled rendered colors, outlines, and disabled states at desktop and mobile widths. These checks cover the implemented screens and shared controls.
+Earlier shared-control checks measured normal-text contrast of at least 5.19:1 in light and 4.88:1 in dark, and control boundaries or focus indicators of at least 3.51:1 in light and 3.30:1 in dark. The Task 30 browser pass sampled semantic colors, keyboard focus and dialog dismissal, 44px targets on key workspace controls, reduced motion, and reflow from 320px through 1920px. The check sampled implemented screens and shared controls. Full assistive-technology verification remains outside this pass.
 
 ## Common components
 
@@ -68,8 +68,9 @@ The lowest checked normal-text contrast was 5.19:1 in light and 4.88:1 in dark. 
 | `Input` | Native input props and React 19 `ref`. Use `invalid` or `aria-invalid` for an invalid appearance. Supports controlled values and `defaultValue`. |
 | `PasswordInput` | Wraps `Input` and preserves its props and ref. The keyboard-accessible show or hide button keeps the value in the same control. Use `visibilityLabel` to distinguish a confirmation field. |
 | `FormField` | One native form control or `Input` child with `label`, optional `id`, `required`, `description`, and a safe `error` string. Preserves the child's ID when supplied and merges existing description IDs. |
-| `Loader` | `size` is `sm`, `default`, or `lg`. The default accessible status is Loading. Use `label={null}` inside an already labeled control. |
-| `Card` | Children and standard div props for a padded surface. |
+| `Loader` | `size` is `sm`, `default`, or `lg`. The default visible status is Loading. Use a specific label for a pending page or data section and `label={null}` inside an already labeled control. |
+| `Card` | Children and standard div props for a padded surface. Set `compact` for denser sections. |
+| `MetricCards` | A labeled definition list of readings and supporting text. Uses tabular figures and one column below 360px, two from 360px, and four from 1280px. |
 | `StatusBadge` | Text children or an `aria-label` as a text fallback. `variant` is `success`, `danger`, `warning`, `info`, or `neutral`. |
 | `ThemeSwitcher` | A native radio group for Light, Dark, and System inside `ThemeProvider`. |
 
@@ -81,14 +82,18 @@ The head loads the same-origin `theme-init.js` before the React module. It sets 
 
 The one root Sonner toaster uses the resolved theme and appears at the bottom right. Call `toast.success(message)`, `toast.error(message)`, `toast.info(message)`, or `toast.warning(message)` when a feature needs feedback. Pass a short, safe user-facing message and leave API error normalization separate. Sonner provides a labeled dismiss button and a live announcement region. [Sonner Toaster](https://sonner.emilkowal.ski/toaster)
 
+## Public landing page
+
+Keep the public page focused on implemented HTTP(S) monitoring, manual and scheduled checks, charts, and history. Label illustrative metrics as samples. Guest actions link to signup and sign-in, while signed-in users continue to the workspace or email verification.
+
 ## Dashboard navigation
 
-- **V1** — Overview, Monitors, Analytics, Settings
+- **V1** — Overview, Monitors, Settings
 - **Future modules** — Incidents, Alerts, Status Pages, Deployments, Infrastructure, Logs, Integrations, AI Assistant
 
-Group navigation under Workspace, Platform, and Preferences. Use the same WolfSense brand in all layouts. Show the current item with the semantic success surface and expose `aria-current="page"`. Label unfinished destinations as Planned and route them to the shared Coming Soon card. Overview displays the confirmed name, live statistics, and links to Monitors.
+Keep primary destinations visible. Group future modules under one native Planned modules disclosure. Open it when a planned destination is active. Use the same WolfSense brand in all layouts and expose `aria-current="page"` for the selected destination. Unfinished destinations use the shared Coming Soon card. V1 analytics live in Overview and Monitor Details. The legacy Analytics URL redirects to Overview.
 
-Monitor details shows retained availability beside its observation timestamp and shows Active or Paused in Saved configuration. Use the common status badge and semantic outcome colors. Keep permanent deletion in the saved configuration card, away from routine actions. Reuse the overview time-range control, chart colors, UTC labels, and keyboard-accessible data tables. Let long monitor names and target URLs wrap on narrow screens.
+Overview shows the confirmed name, range controls, compact metrics, and an availability breakdown. Use shared column headings for the wide monitor table and inline field labels when monitor rows stack. Monitor Details shows Active or Paused beside its name and places latest observed availability and manual-result feedback before performance and history. Use the common status badge and semantic outcome colors. Keep permanent deletion in the saved configuration card, away from routine actions. Reuse the overview time-range control, chart colors, UTC labels, and keyboard-accessible data tables. Let long monitor names and target URLs wrap on narrow screens.
 
 Check History uses a table at wide widths and labeled cards on smaller screens. Show seconds and UTC on each observation timestamp, use semantic outcome badges, and label earlier revisions Previous target. Use an em dash for unavailable HTTP status or latency and retain a displayed zero when it was measured. Keep filters and paging controls usable with a keyboard in both themes.
 

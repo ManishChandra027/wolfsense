@@ -23,7 +23,7 @@ function Profile({ user }) {
   const unchanged = form.watch('fullName').trim() === user.fullName;
   const initials = user.fullName.split(/\s+/u).slice(0, 2).map((part) => [...part][0]).join('').toLocaleUpperCase();
   return (
-    <Card className="grid min-w-0 gap-4" role="region" aria-labelledby="profile-heading">
+    <Card compact className="grid min-w-0 gap-4" role="region" aria-labelledby="profile-heading">
       <h2 id="profile-heading" className="text-lg font-semibold">Profile</h2>
       <div className="flex min-w-0 items-center gap-3">
         <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full bg-success-surface text-sm font-semibold text-success-foreground">{initials}</span>
@@ -56,11 +56,11 @@ function Security({ userId }) {
     navigate('/login', { replace: true });
   }, emptyPasswords, cooldown);
   return (
-    <Card className="grid min-w-0 gap-4" role="region" aria-labelledby="security-heading">
-      <div>
-        <h2 id="security-heading" className="text-lg font-semibold">Security</h2>
-        <p className="mt-1 text-sm text-secondary-foreground">Changing your password signs you out on all devices. Use 15 to 128 characters for your new password.</p>
-      </div>
+    <Card compact className="grid min-w-0 gap-4" role="region" aria-labelledby="security-heading">
+      <h2 id="security-heading" className="text-lg font-semibold">Security</h2>
+      <p className="rounded-md bg-warning-surface p-3 text-sm text-warning-foreground">
+        <strong>Changing your password signs you out on all devices.</strong> Use 15 to 128 characters for your new password.
+      </p>
       <form noValidate onSubmit={form.submit} className="grid max-w-md gap-3">
         <AuthError failure={form.failure} />
         <AuthField form={form} name="currentPassword" label="Current password" type="password"
@@ -79,13 +79,13 @@ function Security({ userId }) {
 export default function Settings() {
   const user = useSelector(selectAuthUser);
   return (
-    <section className="grid min-w-0 max-w-3xl gap-5">
+    <section className="grid min-w-0 max-w-3xl gap-4 sm:gap-5">
       <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Settings</h1>
       <Profile key={JSON.stringify([user.id, user.fullName])} user={user} />
       <Security key={user.id} userId={user.id} />
-      <Card className="grid min-w-0 gap-3" role="region" aria-labelledby="appearance-heading">
+      <Card compact className="grid min-w-0 gap-3" role="region" aria-labelledby="appearance-heading">
         <h2 id="appearance-heading" className="text-lg font-semibold">Appearance</h2>
-        <div className="w-fit"><ThemeSwitcher /></div>
+        <div className="w-fit max-w-full"><ThemeSwitcher /></div>
       </Card>
     </section>
   );

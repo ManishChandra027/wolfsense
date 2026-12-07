@@ -9,7 +9,7 @@ import Loader from '../components/common/Loader.jsx';
 import MonitorCheckHistory from '../components/monitors/MonitorCheckHistory.jsx';
 import MonitorCheckResult from '../components/monitors/MonitorCheckResult.jsx';
 import { MonitorButtons, MonitorDeleteButton, MonitorDialogs, MonitorStatus } from '../components/monitors/MonitorControls.jsx';
-import MonitorPerformance from '../components/monitors/MonitorPerformance.jsx';
+import MonitorPerformance, { LatestObservation } from '../components/monitors/MonitorPerformance.jsx';
 import { monitorsPath } from '../config/navigation.js';
 import { selectAuthUser } from '../features/auth/authSelector.js';
 import { useMonitorActions } from '../hooks/useMonitorActions.js';
@@ -62,38 +62,44 @@ function MonitorDetail({ userId, monitorId }) {
   const checkLabel = manual.uncertainAttempt ? 'Start new check' : 'Check Now';
 
   return (
-    <section className="grid min-w-0 gap-5">
-      <Link className="w-fit text-primary underline underline-offset-4" to={monitorsPath}>Back to Monitors</Link>
-      <h1 data-monitor-heading tabIndex={-1} className="text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">{monitor?.name ?? 'Monitor details'}</h1>
+    <section className="grid min-w-0 gap-4 sm:gap-5">
+      <header className="grid min-w-0 gap-2">
+        <Link className="inline-flex min-h-9 w-fit items-center text-primary underline underline-offset-4" to={monitorsPath}>Back to Monitors</Link>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 data-monitor-heading tabIndex={-1} className="min-w-0 text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">{monitor?.name ?? 'Monitor details'}</h1>
+          {monitor && <MonitorStatus active={monitor.isActive} />}
+        </div>
+      </header>
       <MonitorDialogs actions={actions} />
       {loading && <Loader label="Loading monitor details" />}
       {failure && <Card className="grid gap-3"><AuthError failure={failure} /><Button variant="outline" onClick={refreshDetails}>Retry loading monitor</Button></Card>}
       {monitor && (
         <>
           <div className="flex flex-wrap gap-2">
-            {monitor.isActive && <Button size="sm" icon={<Activity />} loading={manual.pending === 'run'} loadingText="Checking…"
+            {monitor.isActive && <Button icon={<Activity />} loading={manual.pending === 'run'} loadingText="Checking…"
               disabled={!!manual.pending || !!actions.dialog || actions.busy || actions.uncertain || manual.secondsLeft > 0}
               onClick={manual.run}>{manual.secondsLeft > 0 ? 'Check again in ' + manual.secondsLeft + 's' : checkLabel}</Button>}
             <MonitorButtons monitor={monitor} actions={actions} disabled={!!manual.pending} hideDelete />
           </div>
+          {observed && !mismatch && <LatestObservation monitor={observed} />}
           {manual.failure && <AuthError failure={manual.failure} />}
           {manual.uncertainAttempt && <Button variant="outline" className="w-fit"
             loading={manual.pending === 'read'} loadingText="Looking up result…"
             disabled={!!manual.pending || !!actions.dialog || actions.busy || actions.uncertain}
             onClick={manual.reconcile}>Check result</Button>}
-          <MonitorPerformance {...{ stats, range, setRange, mismatch }} reload={mismatch || stats.failure?.code === 'MONITOR_NOT_FOUND' ? refreshDetails : stats.reload} />
         </>
       )}
-      <div aria-live="polite">{manual.check && <MonitorCheckResult check={manual.check} />}</div>
+      <div aria-live="polite" className="empty:absolute">{manual.check && <MonitorCheckResult check={manual.check} />}</div>
+      {monitor && <MonitorPerformance {...{ stats, range, setRange, mismatch }}
+        reload={mismatch || stats.failure?.code === 'MONITOR_NOT_FOUND' ? refreshDetails : stats.reload} />}
       {monitor && <MonitorCheckHistory history={historyMismatch ? { ...history, data: undefined, refreshFirst: refreshDetails } : history}
         mismatch={historyMismatch} />}
       {monitor && (
-        <Card className="grid min-w-0 gap-4">
+        <Card compact className="grid min-w-0 gap-3">
           <h2 className="text-lg font-semibold">Saved configuration</h2>
           <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
             <div className="min-w-0 sm:col-span-2"><dt className="font-medium">Target URL</dt><dd className="mt-1 wrap-anywhere">{monitor.targetUrl}</dd></div>
             <div><dt className="font-medium">Check interval</dt><dd className="mt-1">{intervalLabel(monitor.intervalSeconds)}</dd></div>
-            <div><dt className="font-medium">Configuration state</dt><dd className="mt-1"><MonitorStatus active={monitor.isActive} /></dd></div>
             <div><dt className="font-medium">Created</dt><dd className="mt-1"><time dateTime={monitor.createdAt}>{formatUtc(monitor.createdAt)}</time></dd></div>
             <div><dt className="font-medium">Last updated</dt><dd className="mt-1"><time dateTime={monitor.updatedAt}>{formatUtc(monitor.updatedAt)}</time></dd></div>
           </dl>
