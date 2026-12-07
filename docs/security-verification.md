@@ -25,12 +25,14 @@ The audit covered browser session coordination, JWT and cookie configuration, on
 - **HTTPS and edge configuration remain unverified.** Terminate HTTPS at the intended edge and verify Secure cookies, HSTS on HTTPS, the React document’s CSP and frame policy, and connection limits. The restrictive API CSP protects API responses only and is separate from the frontend document policy. [OWASP HTTP headers guidance](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html) · [Node.js HTTP timeout reference](https://nodejs.org/docs/latest-v24.x/api/http.html)
 - **Peer limits are provisional and process-local.** They key on the direct socket peer. Behind a proxy they can group end users under the proxy address. The eventual deployment needs trusted-edge header handling and per-client controls verified against its exact topology. [Express proxy guide](https://expressjs.com/en/guide/behind-proxies/)
 - **Capacity and operational recovery remain unverified.** The application pool caps connections at 10 with a 5-second connection timeout and 4-second statement timeout. Argon2id uses 19 MiB per operation and the existing admission limits. Production pool contention and sustained credential-processing load were not benchmarked. Verify least-privilege runtime and migration roles, backup and restore, and operator alerts before release.
-- **Authentication cleanup needs an explicit lifecycle policy.** Expired session, replay history, and OTP rows were reviewed. This task leaves them in place. A cleanup job must preserve replay evidence for every usable session and recent attempt history used by recovery quotas.
+- **Authentication cleanup needs an explicit lifecycle policy.** Expired session, replay history, and OTP rows were reviewed. The application has no cleanup job for these records. A cleanup job must preserve replay evidence for every usable session and recent attempt history used by recovery quotas.
 - **Real SMTP remains unverified.** Fake transport covered delivery success and failure, including delayed delivery. Production delivery and inbox behavior require a configured provider and authorized test recipient. [OWASP recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)
 
 Both package lockfiles reported zero known advisories from npm, for the full dependency trees and with development dependencies omitted. The tracked-path and signature scan found the environment example and the intentional test TLS fixture. No credential values were printed. A targeted signature scan cannot rule out every historical secret.
 
-## Verification results
+## Security review verification
+
+The [release notes](../CHANGELOG.md) list the final release checks. The figures below record the earlier security review and its fixtures.
 
 - Clean `npm ci` succeeded for both packages. Backend tests increased from 545 to **550**, and frontend tests from 148 to **153**. Frontend lint and production build passed on Node.js 24.23.0. Baseline lint and build were also rerun from the original commit in a temporary checkout.
 - The dedicated engine and local HTTP/TLS run passed **34 tests**. The production destination policy stayed enabled, and the live fixtures substituted the engine or used the existing local transport tests. Production network enforcement remains outside this evidence.

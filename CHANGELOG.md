@@ -1,0 +1,27 @@
+# Changelog
+
+## 1.0.0
+
+First feature-complete code release for controlled local use.
+
+- Accounts support registration, email verification, sign-in, password recovery, and profile and password changes.
+- Verified accounts can manage monitors and run manual or scheduled HTTP(S) checks. Execution and scheduling default to off.
+- The dashboard shows sample-based uptime, response times, and up to 30 days of filterable check history. Target revisions keep old URLs out of current statistics.
+- The React client talks to one Express API backed by PostgreSQL. Database migrations run separately from the server.
+- Passwords use Argon2id. The API checks live sessions and ownership, rotates refresh credentials, enforces CSRF protection, and validates outbound destinations again before execution.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Environment | Node.js 24.23.0, npm 11.6.2, PostgreSQL 18.7, and Chromium on Windows |
+| Installation | Client and server lockfiles installed in an isolated checkout. The API started from a copy of the example configuration. Vite development forwarded API requests and preview served the static build. |
+| Automated | 550 backend and 154 frontend tests passed. The dedicated 34-test HTTP/TLS run, frontend lint, and production build passed. |
+| Live | 17 disposable PostgreSQL suites passed. They covered migrations, account and session flows, monitor operations, manual and scheduled checks, analytics, history, disabled execution, and the integrated two-account browser workflow. |
+| Recovery | A PostgreSQL dump restored to a separate disposable database with all nine migration records and the seeded account, monitor, and observation. |
+| Dependencies | npm reported zero known advisories in both packages, with and without development dependencies. |
+| Build | Initial JavaScript 429.21 kB, or 139.15 kB gzipped. Shared lazy charts 386.96 kB, or 107.26 kB gzipped. CSS 31.72 kB, or 7.33 kB gzipped. |
+
+The full verification used fake mail and controlled check outcomes. Browser tests sampled keyboard behavior and responsive layouts from 320px to 1920px. Screen-reader coverage, real SMTP delivery, production HTTPS and proxy behavior, independent outbound network verification, and operational recovery remain open. [Deployment checklist](docs/deployment-readiness.md)
+
+The next engineering milestone is durable job delivery and retries while preserving per-monitor execution and target revision guarantees.

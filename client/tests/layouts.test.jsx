@@ -65,6 +65,8 @@ it('loads a planned module lazily while leaving the dashboard shell rendered', a
 });
 
 it('redirects the old Analytics route to the real Overview without a planned Analytics entry', async () => {
+  // Keep the redirect assertion independent of cold Vite transforms.
+  await import('../src/pages/Dashboard.jsx');
   renderDashboard('/dashboard/analytics');
   expect(await heading('Overview')).toBeVisible();
   const navigation = within(dashboardNav());

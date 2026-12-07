@@ -1,6 +1,6 @@
 # WolfSense design system
 
-WolfSense should feel like a modern, premium developer platform. Keep the interface minimal, neutral, and focused on monitoring data. Draw inspiration from the clarity of developer tools while keeping WolfSense's layout and components original.
+WolfSense uses neutral colors and compact layouts so observations and actions are easy to scan. This guide covers the shared React components and the conventions they follow.
 
 ## Visual foundations
 
@@ -58,7 +58,7 @@ Use Tailwind's spacing scale. Buttons have 32px, 40px, or 44px minimum heights. 
 
 Keyboard focus uses a visible 2px semantic outline. Native radio controls expose the current selection and arrow-key behavior. Native labels and required flags describe form controls. Support and error text are linked with `aria-describedby`, and errors mark the input invalid and announce through an alert. The spinner animates only when motion is permitted. Contrast verification targets 4.5:1 for normal text and 3:1 for applicable control boundaries and focus indications. [WCAG 2.2 contrast requirements](https://www.w3.org/TR/WCAG22/#contrast-minimum)
 
-Earlier shared-control checks measured normal-text contrast of at least 5.19:1 in light and 4.88:1 in dark, and control boundaries or focus indicators of at least 3.51:1 in light and 3.30:1 in dark. The Task 30 browser pass sampled semantic colors, keyboard focus and dialog dismissal, 44px targets on key workspace controls, reduced motion, and reflow from 320px through 1920px. The check sampled implemented screens and shared controls. Full assistive-technology verification remains outside this pass.
+Earlier shared-control checks measured normal-text contrast of at least 5.19:1 in light and 4.88:1 in dark, and control boundaries or focus indicators of at least 3.51:1 in light and 3.30:1 in dark. The browser release check sampled semantic colors, keyboard focus and dialog dismissal, 44px targets on key workspace controls, reduced motion, and reflow from 320px through 1920px. The check sampled implemented screens and shared controls. Full assistive-technology verification remains outside this pass.
 
 ## Common components
 

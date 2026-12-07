@@ -1,8 +1,20 @@
-# Proposed architecture
+# WolfSense architecture
 
 ## Application structure
 
-WolfSense will use a client-server architecture. A React client will call a REST API exposed by a single Express application under `/api/v1`. The server will start as a modular monolith organized around features such as authentication, monitors, and check history. The frontend will share a reusable application shell for navigation, theme controls, responsive layout, and authenticated views.
+WolfSense runs a React client and a single Express API. The Express process hosts authentication, monitor management, and the scheduler as separate modules. Keeping them in one process makes local setup straightforward and lets manual and scheduled checks share the same execution guard. PostgreSQL stores sessions and next-check times so restarting the application preserves them.
+
+```mermaid
+flowchart LR
+    Router["routes/ and middleware/"] --> Controllers["controllers/"]
+    Controllers --> Services["services/"]
+    Services --> Repos["repositories/"]
+    Repos --> DB[("PostgreSQL pool")]
+    Services --> Engine["health-check.service.js"]
+    Scheduler["monitor-scheduler.service.js"] --> Engine
+    Scheduler --> Repos
+    Engine --> Target["Approved HTTP(S) target"]
+```
 
 | Layer | Responsibility |
 | --- | --- |
@@ -16,7 +28,7 @@ WolfSense will use a client-server architecture. A React client will call a REST
 
 Backend validation applies at the request boundary, and operations on monitors and their check history enforce owner scoping. The monitoring engine revalidates destinations at connection time. Stored timestamps use UTC.
 
-## Implemented database lifecycle
+## Database lifecycle
 
 - `config/env.js` validates `DATABASE_URL`. `db/index.js` creates a single node-postgres pool on first use. Importing the Express application opens neither HTTP nor database connections.
 - The pool allows up to 10 connections per process and closes idle clients after 30 seconds. Initial settings bound connection or pool acquisition to 5 seconds, client query execution to 5 seconds, and PostgreSQL statement execution to 4 seconds. A pool listener reports unexpected idle-client errors without logging connection details.
@@ -29,7 +41,7 @@ Backend validation applies at the request boundary, and operations on monitors a
 - Migrations are timestamped JavaScript ES modules in `server/migrations/`. Each file describes one schema change with `up` and, where appropriate, `down` operations.
 - `server/migrate.config.mjs` reuses the validated database configuration. The node-pg-migrate CLI connects independently of the application pool and records applied migrations in `public.pgmigrations`.
 - Migration execution keeps order checks, PostgreSQL advisory locking, and a shared transaction enabled. The history table lets a repeated `up` skip applied files. A successful `down` removes the corresponding history entry.
-- Apply migrations explicitly after configuring the database and before starting a backend version that depends on the new schema. Deployment pipelines can use the same command as a separate step. Startup and health checks do not change the schema.
+- Apply migrations explicitly after configuring the database and before starting a backend version that depends on the new schema. Startup and health checks leave the schema alone. [Migration inventory and rollback](database.md)
 
 ## HTTP error handling and logs
 
@@ -51,31 +63,19 @@ The base users migration creates a UUID primary key with a generated default, a 
 
 The registration rate limiter uses the library's expiring in-memory stores and runs before hashing. The process-wide cap bounds how many new IP and email counters can be created during the keyed windows. The IP key comes from the socket, with IPv6 subnet grouping. Excess requests use the centralized HTTP 429 response and include `Retry-After`. A shared store is required before horizontal scaling. The process-wide cap can also throttle legitimate signups during bursts.
 
-## Database entities
-
-| Entity | Responsibility | Initial fields and relationships |
-| --- | --- | --- |
-| `users` | Store registered account identities and password hashes. | UUID, full name, unique normalized email, password hash, nullable email verification timestamp, and created and updated timestamps. Implemented. |
-| `auth_sessions` | Store independent login sessions. | UUID, indexed user FK with cascade delete, unique SHA-256 refresh digest, expiration and optional revocation, and created and updated timestamps. Implemented. |
-| `auth_refresh_token_history` | Resolve consumed credentials to the session to revoke on replay. | Lowercase hex SHA-256 digest as text primary key with a format check, indexed required session UUID FK with cascade delete, and required `consumed_at` timestamptz. Implemented. |
-| `email_verification_challenges` | Track email OTPs and persistent account limits. | UUID, indexed user FK with cascade delete, target email, HMAC digest, attempt count, last failed timestamp, and creation, expiry, consumption, and invalidation timestamps. A partial unique index allows at most one outstanding challenge per user. Implemented. |
-| `password_reset_challenges` | Track recovery OTPs, temporary reset credentials, and persistent recovery limits. | UUID, indexed user FK with cascade delete, target email, OTP HMAC, attempts and last failure, creation and expiry, OTP verification timestamp, unique reset digest and expiry, consumption and invalidation. A partial unique index allows one outstanding challenge per user. Implemented. |
-| `monitors` | Store a user's monitoring configuration. | Generated UUID, required owner UUID with cascade delete, name, target URL, interval, enabled or paused state, and creation and update timestamps. Implemented by the seventh migration. |
-| `monitor_checks` | Store completed observations by monitor and target revision. | Attempt UUID, monitor FK with cascade delete, revision, source, outcome, status, timings, stable failure code, and exact check start. Implemented by the eighth migration. |
-
 ## Monitor configuration
 
 `users` to `monitors` is one-to-many. The UUID foreign key requires an existing owner and cascades on owner deletion. The B-tree on `(user_id, created_at DESC, id DESC)` supports owner-scoped listing ordered by newest creation time, with `id` as a stable tie-breaker. PostgreSQL indexes the referenced primary key and leaves indexing the referencing column to the schema author. The owner prefix also supports finding monitors during a user deletion. [PostgreSQL foreign keys](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK) · [Indexes and ordering](https://www.postgresql.org/docs/18/indexes-ordering.html)
 
-`monitors_name_trimmed_check` rejects empty names and whitespace at either edge. The `varchar(100)` type bounds the stored name. `monitors_target_url_length_check` bounds the stored URL to 1–2048 characters. `monitors_target_url_scheme_check` checks the HTTP or HTTPS prefix case-insensitively. `monitors_interval_seconds_check` accepts 60, 300, 900, 1800, and 3600 seconds. The default is 300. New monitors are enabled, and future scheduler queries must select enabled monitors only. Availability will be derived from check results. Future updates set `updated_at` explicitly.
+`monitors_name_trimmed_check` rejects empty names and whitespace at either edge. The `varchar(100)` type bounds the stored name. `monitors_target_url_length_check` bounds the stored URL to 1–2048 characters. `monitors_target_url_scheme_check` checks the HTTP or HTTPS prefix case-insensitively. `monitors_interval_seconds_check` accepts 60, 300, 900, 1800, and 3600 seconds. The default is 300. New monitors are active. The scheduler selects due active monitors, and statistics derive availability from check results. Updates set `updated_at` explicitly.
 
-Names and target URLs can repeat per owner and across accounts. Distinct monitors can represent different configurations or purposes. V1 plans GET requests to public HTTP and HTTPS targets at fixed intervals, which express desired frequency.
+Names and target URLs can repeat per owner and across accounts. Distinct monitors can represent different configurations or purposes. Timed checks send GET requests to public HTTP and HTTPS targets. The interval is a desired frequency.
 
-Monitor routes must require `requireAuth` and `requireVerifiedUser` and use the existing CSRF protection on unsafe methods. Derive `user_id` from the authenticated identity. Every user-facing query must scope by that user ID, including UUID-based reads, updates, and deletes.
+Monitor routes use `requireAuth` and `requireVerifiedUser`. Writes also use CSRF protection. User-facing SQL derives `user_id` from the authenticated session and scopes all monitor reads and writes by that ID.
 
 ### Monitor creation
 
-The create route checks CSRF, process and socket-peer limits, the active session, verified email, and the authenticated-account limit. Strict validation accepts the name, target URL, and optional supported interval. The logger records the declared route and stable error code, with no request payload, target URL, or DNS diagnostics. The controller takes the owner from the authenticated session and returns explicit public fields. [API examples and limits](../README.md#create-a-monitor)
+The create route checks CSRF, process and socket-peer limits, the active session, verified email, and the authenticated-account limit. Strict validation accepts the name, target URL, and optional supported interval. The logger records the declared route and stable error code, with no request payload, target URL, or DNS diagnostics. The controller takes the owner from the authenticated session and returns explicit public fields. [Monitor API](api.md#monitoring)
 
 The service checks the WHATWG-normalized URL and destination before opening a transaction. The IPv4 policy denies special-purpose, reserved, and multicast blocks. IPv6 uses the IANA global unicast allocations to regional registries, with special-purpose blocks excluded. That policy excludes mapped IPv4, transition addresses, and reserved space and needs review when IANA makes new allocations. [IANA IPv4 special-purpose registry](https://www.iana.org/assignments/iana-ipv4-special-registry/) · [IANA IPv6 special-purpose registry](https://www.iana.org/assignments/iana-ipv6-special-registry/) · [IPv6 global unicast allocations](https://www.iana.org/assignments/ipv6-unicast-address-assignments/)
 
@@ -85,7 +85,7 @@ At READ COMMITTED, the service acquires `FOR NO KEY UPDATE` on the owner row and
 
 ### Monitor reads
 
-The list and detail routes share read limiters and require an active session and verified email. The cache policy for the monitor namespace runs before the JSON parser. The request logger records the declared route, so monitor IDs and query values stay out of logs. List validation parses the Express query getter and stores the result separately on the request. Detail validates the UUID, then selects with both `id` and the authenticated `user_id`. One scoped query gives the same 404 for missing and inaccessible rows. Both operations read saved configuration from the pool without a transaction or target resolution. [Monitor read API](../README.md#list-and-view-monitors)
+The list and detail routes share read limiters and require an active session and verified email. The cache policy for the monitor namespace runs before the JSON parser. The request logger records the declared route, so monitor IDs and query values stay out of logs. List validation parses the Express query getter and stores the result separately on the request. Detail validates the UUID, then selects with both `id` and the authenticated `user_id`. One scoped query gives the same 404 for missing and inaccessible rows. Both operations read saved configuration from the pool without a transaction or target resolution. [Monitor API](api.md#monitoring)
 
 List SQL always includes `user_id`. Fixed optional clauses apply the enabled-state filter and the keyset boundary `(created_at, id) < (cursor_timestamp, cursor_id)`. All values are bound parameters, including the row limit. The service requests `limit + 1` rows in descending timestamp and UUID order and encodes the last returned row when another page exists. The existing owner-first index matches this ordering. [PostgreSQL row comparisons](https://www.postgresql.org/docs/18/functions-comparisons.html#ROW-WISE-COMPARISON)
 
@@ -97,9 +97,9 @@ PATCH and DELETE use parameterized SQL scoped to the monitor UUID and the authen
 
 A URL change checks ownership before admission and repeats the scope in the final UPDATE. DNS runs outside a transaction and without a row lock. A failed check leaves the saved configuration intact. If deletion wins during admission, the final UPDATE affects zero rows and returns 404. Pause and resume set an explicit desired state. DELETE removes the row permanently and frees quota capacity once committed.
 
-The scheduler excludes paused monitors. Resuming makes the monitor immediately eligible. Check-result persistence rejects late results for missing or changed targets. Permanent monitor deletion cascades to its check history. [Monitor mutation API](../README.md#edit-pause-resume-or-delete-a-monitor)
+The scheduler excludes paused monitors. Resuming makes the monitor immediately eligible. Check-result persistence rejects late results for missing or changed targets. Permanent monitor deletion cascades to its check history. [Monitor API](api.md#monitoring)
 
-The migration runs through the existing locked, transactional CLI as a separate deployment step. Rolling back the seventh migration removes the monitor table, its indexes, and saved monitor data. [Monitor schema and test instructions](../README.md#monitor-database-foundation)
+The migration runs through the existing locked, transactional CLI as a separate deployment step. Rolling back the seventh migration removes the monitor table, its indexes, and saved monitor data. [Monitor schema](database.md#tables-and-constraints)
 
 ## Secure HTTP health-check engine
 
@@ -167,7 +167,7 @@ Client disconnection and shutdown abort outstanding network requests and prevent
 
 Monitor Details uses its existing account Web Lock for dispatch and a 30-second Axios timeout on the POST. The lock stays held through acknowledgement or timeout and other tabs can experience contention. Pending checks disable conflicting UI actions. Cooldowns are rendered from a deadline and the server is authoritative. The UI displays only confirmed results, labels historic ones, and holds an uncertain UUID in component memory so the user can perform a read-only lookup. Absent rows are unconfirmed and may still commit. The browser performs no automatic POST replay or attempt polling. Reloading or closing the page loses that local reconciliation state.
 
-Keep production execution disabled until egress is isolated, internal and metadata services and WolfSense-owned destinations are blocked, and trusted DNS, IP policy maintenance, and egress traffic controls are in place. [API and local fixture instructions](../README.md#manual-health-checks)
+Keep production execution disabled until egress is isolated, internal and metadata services and WolfSense-owned destinations are blocked, and trusted DNS, IP policy maintenance, and egress traffic controls are in place. [Manual-check API](api.md#manual-attempts)
 
 ## Automatic monitoring scheduler
 
@@ -183,7 +183,7 @@ This is single-process, best-effort, start-to-start scheduling. A crash after re
 
 Retention uses the database clock and an indexed CTE to select up to 1,000 oldest rows older than 30 days, with UUID ties broken deterministically. `FOR UPDATE SKIP LOCKED` leaves rows under concurrent change for later passes. Manual-only mode owns one maintenance timer and automatic mode drives the same nonoverlapping cleanup from the scheduler. New dispatch and result persistence pause after a maintenance error until a successful batch. A write already underway can finish. Expiration is bounded and eventual, and manual result lookup can return 404 after a row expires.
 
-The server starts scheduling after listening only when both safety flags are explicitly enabled. Schema changes run through the separate migration CLI. Shutdown clears the scheduler timer, closes both execution paths to new work, cancels active network checks, and waits for polling and already-started persistence before ending the pool. The existing ten-second hard stop still bounds shutdown. Production activation also requires isolated egress, blocks for internal and metadata services and WolfSense-owned infrastructure, trusted DNS, and traffic controls. [Configuration and disposable test instructions](../README.md#automatic-monitoring)
+The server starts scheduling after listening only when both safety flags are explicitly enabled. Schema changes run through the separate migration CLI. Shutdown clears the scheduler timer, closes both execution paths to new work, cancels active network checks, and waits for polling and already-started persistence before ending the pool. The existing ten-second hard stop still bounds shutdown. Production activation also requires isolated egress, blocks for internal and metadata services and WolfSense-owned infrastructure, trusted DNS, and traffic controls. [Local configuration and live tests](setup.md)
 
 ## Monitoring statistics
 
@@ -195,7 +195,7 @@ The database clock establishes the half-open window `[from, to)`, with elapsed h
 
 Only active monitors contribute to observed availability counts. Their latest retained observation may predate the selected period, and the timestamp remains part of the response. An active monitor without a current-revision check inside the 30-day retention horizon is pending. Paused monitors contribute historical current-revision observations to the aggregate while remaining a separate configuration count. Changing A to B and back to A creates a new revision and leaves the former measurements in history.
 
-Availability uses the ratio of UP to conclusive checks, excluding UNKNOWN. It measures sampled availability and depends on check frequency. Latency averages all non-null response-time samples and uses whole milliseconds. Measurements for HTTP error responses and zero-millisecond responses count. With no eligible denominator or latency sample, the corresponding metric is null. Account metrics weight individual samples across all owned monitors and both sources. [Response fields, requests, and limits](../README.md#monitoring-statistics-apis)
+Availability uses the ratio of UP to conclusive checks, excluding UNKNOWN. It measures sampled availability and depends on check frequency. Latency averages all non-null response-time samples and uses whole milliseconds. Measurements for HTTP error responses and zero-millisecond responses count. With no eligible denominator or latency sample, the corresponding metric is null. Account metrics weight individual samples across all owned monitors and both sources. [Statistics response](api.md#statistics)
 
 Raw-history aggregation uses the current V1 quota, retention horizon, and query timeouts. In the local 30-day fixture, PostgreSQL used the current-target index in both plans, also used the expiration index in the dashboard plan, and ran mixed aggregation for the grouping sets. Across six runs per query, the database executor took 141.2–187.3 ms for 20 owned monitors with 201,600 observations, and 5.2–10.1 ms for one monitor with 10,080 observations. The fixture contained 20,160 additional bulk observations for another owner. Measure the plans again as histories grow.
 
@@ -219,7 +219,7 @@ A recognized history digest revokes its session within the same transaction. The
 
 Logout uses the refresh lookup and lock when it can identify a session. History lets logout revoke the intended row even when a concurrent refresh has already consumed its cookie. Otherwise a verified access JWT can identify the row by session and user IDs. The update leaves the first revocation timestamp intact. A failed revocation returns a safe 500 with no cookie clearing so the client can retry.
 
-The browser and API assume a same-origin deployment. The Vite proxy forwards API calls during development. Auth POST routes and future cookie-authenticated state changes require the shared CSRF middleware with `X-CSRF-Protection: 1`, exact trusted origins when supplied, and rejection of requests marked cross-site. Keep credentialed CORS disabled for this deployment. Independent in-memory process and direct-IP limits run before database work. Endpoint contracts, cookie options, limits, and commands are in the [README](../README.md#authentication-sessions).
+The browser and API assume a same-origin deployment. The Vite proxy forwards API calls during development. Authentication and monitor writes require the shared CSRF middleware with `X-CSRF-Protection: 1`, exact trusted origins when supplied, and rejection of requests marked cross-site. Keep credentialed CORS disabled for this deployment. Independent in-memory process and direct-IP limits run before database work. [Authentication API and cookie contracts](api.md#authentication-and-account)
 
 The additive history migration preserves existing sessions and requires only the base database configuration. Its rollback drops history and preserves users and sessions. Apply it explicitly before using the new API. Keep every consumed digest until the associated session expires. A future bounded cleanup job can delete small batches of expired sessions, ordered by expiry, so the foreign key cascades history removal. Add an expiry index when introducing cleanup and measure each batch to limit lock time.
 
@@ -235,7 +235,7 @@ The mail service only receives a destination from the account query and a genera
 
 Verification locks the outstanding challenge after locking the user. An incorrect guess updates the challenge counter and must commit before the response. The fifth incorrect guess invalidates the row. The per-account limit sums attempts from challenges whose most recent failure is within 60 minutes, including invalidated challenges. On success, the same transaction consumes the OTP and updates `users.email_verified_at` and `updated_at`. The unique index prevents any other outstanding challenge at that point. Concurrent repeats return the already-verified result. Authentication derives verification state from PostgreSQL, so existing sessions see the update without new tokens. Future business routes should place `requireVerifiedUser` after `requireAuth`. Verification only establishes access to the registered mailbox.
 
-The challenge migration leaves the users schema and existing accounts intact. Its rollback removes only the challenge table. A future cleanup job can delete small batches of expired or terminal challenges after both the issuance time and latest failed-attempt time fall outside their respective 60-minute windows. Apply database migrations as a separate step before startup. [Setup and API contracts](../README.md#email-otp-verification)
+The challenge migration leaves the users schema and existing accounts intact. Its rollback removes only the challenge table. A future cleanup job can delete small batches of expired or terminal challenges after both the issuance time and latest failed-attempt time fall outside their respective 60-minute windows. Apply database migrations as a separate step before startup. [Verification API](api.md#authentication-and-account)
 
 ## Password recovery
 
@@ -247,7 +247,7 @@ Password reset checks credential eligibility before paying the Argon2id cost. Af
 
 Login and reset both lock the user before writing sessions. Login that commits first creates a session that the reset subsequently revokes. Login that read the old hash before the reset and acquires the lock afterward fails the hash recheck. Refresh and logout lock individual session rows and leave the user row unlocked. Reset can therefore wait on an individual session lock without introducing a reverse session-to-user lock order. Session validation rejects revoked rows on subsequent requests. [PostgreSQL row locking](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS)
 
-The additive migration keeps prior auth tables and data in place. Rollback removes the recovery table and its pending credentials. A later bounded cleanup can remove expired, invalidated, or consumed challenges once no credential is usable and the issuance and most recent failure have aged beyond their quota windows. [API contracts and setup](../README.md#password-recovery)
+The additive migration keeps prior auth tables and data in place. Rollback removes the recovery table and its pending credentials. A later bounded cleanup can remove expired, invalidated, or consumed challenges once no credential is usable and the issuance and most recent failure have aged beyond their quota windows. [Recovery API](api.md#authentication-and-account)
 
 ## Account settings
 
@@ -275,7 +275,7 @@ The independent `client/` npm package uses the Vite React JavaScript template an
 | `src/context/`, `src/hooks/` | Theme context and accessible form submission, action, and cooldown behavior |
 | `tests/` | Vitest setup and focused render, keyboard, store, API, and session concurrency checks |
 
-The Axios client enforces the relative `/api/v1` prefix and cookie-based access. It applies the CSRF header to unsafe methods and preserves request rejections. Consumers can normalize Axios errors into safe public fields before handling them. Vite serves development on strict port 5173 and forwards the full API path to localhost port 5000. Production requires a same-origin API route and an SPA fallback for page routes. [Client setup and API contracts](../README.md#run-the-frontend)
+The Axios client enforces the relative `/api/v1` prefix and cookie-based access. It applies the CSRF header to unsafe methods and preserves request rejections. Consumers can normalize Axios errors into safe public fields before handling them. Vite serves development on strict port 5173 and forwards the full API path to localhost port 5000. Production requires a same-origin API route and an SPA fallback for page routes. [Local setup](../README.md#getting-started)
 
 The same-origin classic script in `public/theme-init.js` resolves theme before the application module loads. `ThemeProvider` reads the persisted preference, subscribes to `prefers-color-scheme` via `useSyncExternalStore`, and applies the resolved root theme before paint. Context drives the theme switcher and the one Sonner toaster. Redux continues to hold the shared authentication state. Keep the pre-mount script allowed by `script-src 'self'` when introducing CSP. Review Sonner's runtime styles when defining the final style policy. [Design system and component APIs](design-system.md)
 
@@ -287,7 +287,7 @@ The session coordinator shares one restoration promise per tab and generation. T
 
 Before sending a rotation request, the client writes a one-bit interlock to local storage. A conclusive response clears it. Following an ambiguous response or a closed tab, a later holder checks access and avoids rotating while the marker remains. An explicit successful session change clears the marker. Without a browser-provided origin lock and shared storage, the coordinator serializes explicit actions within the tab and requires sign-in when access expires. BroadcastChannel notifications contain only a change signal and cause a backend recheck. Tabs without it learn about changes when they restore or use the session.
 
-[Frontend routes and local configuration](../README.md#frontend-authentication-integration)
+[Authentication API](api.md#authentication-and-account)
 
 ### Application layouts
 
@@ -301,7 +301,7 @@ The route modules use `React.lazy`. Suspense boundaries sit around the auth and 
 
 The lazy overview route uses the monitor service and `useMonitorData` for one validated statistics response per range or refresh. Authentication stays in the existing session coordinator. The account key discards the previous overview state on identity changes, and request cleanup aborts obsolete reads. Only local React state holds the range and response. A rate-limit failure disables the range and retry controls for the supplied wait.
 
-The shared metric cards and overview table display backend aggregates directly. Metric cards use one, two, or four columns according to viewport width. The overview renders one table with native headers and adds inline field labels when rows stack. The latest availability breakdown spans retained observations, while charts and row metrics use the requested range. The reusable Recharts panels load independently from the Overview route and share a themed tooltip and accessible native disclosure tables. They keep null observations as gaps, distinguish empty series from zero measurements, and format the range, bucket labels and snapshot in UTC. [Overview behavior](../README.md#dashboard-overview)
+The shared metric cards and overview table display backend aggregates directly. Metric cards use one, two, or four columns according to viewport width. The overview renders one table with native headers and adds inline field labels when rows stack. The latest availability breakdown spans retained observations, while charts and row metrics use the requested range. The reusable Recharts panels load independently from the Overview route and share a themed tooltip and accessible native disclosure tables. They keep null observations as gaps, distinguish empty series from zero measurements, and format the range, bucket labels and snapshot in UTC. [Statistics API](api.md#statistics)
 
 ### Monitor details performance
 
@@ -322,7 +322,3 @@ The history panel validates each result and uses local filters and visited curso
 The verified dashboard branch lazy-loads the monitor list and details pages. `monitorService.js` uses the shared Axios client, validates response envelopes, and returns normalized errors. The two pages share the native dialog, form, state badges, and action controls. Local hooks isolate saved data and pending actions by account and route. Reads abort when replaced or unmounted, and the coordinator also discards stale session results.
 
 The service holds the existing origin Web Lock while it confirms the expected account and dispatches the request. Monitor calls own this lock and bypass the optional Axios recovery interceptor. If a write is rejected because access expired, the coordinator rechecks or restores the session and asks the user to submit again. A timeout, transport failure, or uncertain server response requires refreshing saved state before repeating any write in the view. Payloads stay in local form state. The list only knows the returned page and cursor, with the selected filter preserved on routine updates.
-
-## Later versions
-
-Redis and BullMQ can take over scheduling and job delivery while workers reuse the check workflow. AWS can host the application and its data services as deployment needs grow. A future AI service can consume selected incident and telemetry context through a dedicated integration. Add modules, abstractions, and tables when the implementing task needs them.

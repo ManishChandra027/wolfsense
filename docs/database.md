@@ -1,0 +1,53 @@
+# PostgreSQL database
+
+WolfSense uses one PostgreSQL database. Application queries use the `pg` pool and parameter binding. PostgreSQL generates UUIDs and stores times as `timestamptz`. API timestamps are formatted in UTC. [Connection and transaction design](architecture.md#database-lifecycle)
+
+## Migration inventory
+
+| Migration file | Change |
+| --- | --- |
+| `1796417372097_create-users.js` | Adds users with unique, normalized email and a password hash. |
+| `1796418056513_add-user-profile-fields.js` | Adds required `full_name` and nullable `email_verified_at`. Existing users get a placeholder name. |
+| `1796418698657_create-auth-sessions.js` | Adds expiring sessions with a unique refresh digest and optional revocation time. |
+| `1796420100000_create-auth-refresh-token-history.js` | Records consumed refresh digests for replay detection. |
+| `1796422000000_create-email-verification-challenges.js` | Adds email verification code digests, expiry, and attempt state. |
+| `1796424000000_create-password-reset-challenges.js` | Adds recovery challenges and a unique, separately expiring reset-token digest. |
+| `1796503620027_create-monitors.js` | Adds owner-scoped monitor configuration and its list index. |
+| `1796553879572_create-monitor-checks.js` | Adds target revisions, check history, and revision-aware indexes. |
+| `1796572606087_add-monitor-scheduling.js` | Adds persistent due times, the active schedule constraint, and due/expiration indexes. |
+
+## Tables and constraints
+
+| Table | Primary key and relationships | Important fields and rules |
+| --- | --- | --- |
+| `users` | UUID `id` | Unique `email` must be trimmed and lowercase. Required `password_hash` and trimmed name. `email_verified_at` is null until verified. Includes creation and update times. |
+| `auth_sessions` | UUID `id`. Indexed `user_id` references users. | Unique `refresh_token_hash`, expiry, optional revocation, and creation and update times. |
+| `auth_refresh_token_history` | SHA-256 digest `token_hash`. Indexed `session_id` references sessions. | Records `consumed_at`. The primary key also enforces replay lookup uniqueness. |
+| `email_verification_challenges` | UUID `id`. `user_id` references users. | Email, OTP digest, expiry, counters, last failure, and terminal timestamps. A partial unique index permits one outstanding challenge per user. Issuance and failure indexes support quota reads. |
+| `password_reset_challenges` | UUID `id`. `user_id` references users. | Separate OTP state, `otp_verified_at`, and a unique reset digest and expiry. Checks enforce valid combinations of verified, consumed, and invalidated state. Uses the same shape of outstanding-challenge and quota indexes as email verification. |
+| `monitors` | UUID `id`. `user_id` references users. | Name, HTTP(S) URL, allowed interval, active state, timestamps, and positive `target_revision`. Active rows have a finite `next_check_at`. Paused rows have no due time. |
+| `monitor_checks` | UUID `id` doubles as the attempt ID. `monitor_id` references monitors. | Positive target revision, manual or scheduled source, outcome, UTC timestamp, latency, duration, and safe failure code. Status and latency are nullable as a pair. Constraints tie a valid result and failure code to the outcome. |
+
+All listed foreign keys cascade on parent deletion. Deleting a user removes their sessions, session history, challenges, monitors, and check observations. Deleting a monitor removes its observations. The API provides monitor deletion and has no account deletion endpoint.
+
+`monitors_owner_created_id_idx` orders an owner's monitors by creation time and ID. `monitors_next_check_idx` covers active due rows. `monitor_checks_history_idx` and `monitor_checks_current_target_idx` serve all-target and one-revision history. `monitor_checks_expiration_idx` supports oldest-first cleanup. The URL can be reused, but a changed canonical target starts a new revision. Old check rows remain tied to the old revision.
+
+## Apply and inspect migrations
+
+From `server/`, run `npm run migrate:up` before starting the API. The CLI uses an advisory lock and a transaction and records applied files in `public.pgmigrations`. API startup checks connectivity. `/ready` runs a bounded `SELECT 1`, so it can be green while schema migrations are pending.
+
+Run the following via an authorized `psql` session for a read-only ledger check:
+
+```sql
+BEGIN READ ONLY;
+SELECT name, run_on FROM public.pgmigrations ORDER BY id;
+ROLLBACK;
+```
+
+If the ledger table is absent, confirm the database and schema before running migrations. `npm run migrate:down` rolls back one migration. A rollback can drop tables, columns, or stored observations. Use a reviewed backup and upgrade plan for shared environments. Migrations need schema DDL permissions. The [local setup](../README.md#getting-started) uses a non-superuser database owner. Production needs separate reviewed migration and runtime roles.
+
+## Retention
+
+History and statistics use a rolling horizon of up to 30 days. With execution enabled, a cleanup process deletes up to 1,000 older rows per batch using the database clock. The scheduler handles cleanup in scheduled mode. Manual-only mode uses a maintenance timer. If cleanup fails, new execution and persistence pause until maintenance succeeds. Stored attempts can be checked until their rows are removed.
+
+Authentication tables have no automatic cleanup job. A future policy must keep consumed refresh digests for sessions that can still be used, and keep challenge issue and failure history long enough to enforce the quota windows. A usable OTP or reset credential must survive any cleanup run.

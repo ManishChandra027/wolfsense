@@ -1,0 +1,59 @@
+# Local configuration and troubleshooting
+
+Follow the [quick start](../README.md#getting-started) to create the database and run the apps. The server reads `server/.env`, and existing process variables take precedence. The client uses a relative API URL, so it needs no client environment file for local development.
+
+## Configuration details
+
+`NODE_ENV` accepts `development`, `test`, and `production`. `PORT` is an integer from 1 to 65535. `LOG_LEVEL` accepts `trace`, `debug`, `info`, `warn`, `error`, `fatal`, or `silent`. The defaults are `development`, `5000`, and `info`. The default browser origin list allows `localhost` and `127.0.0.1` on port 5173 and the configured API port. Production requires exact HTTPS origins.
+
+Set all six SMTP settings together with an independent OTP key. Set `SMTP_SECURE=false` for a provider's STARTTLS port, commonly 587. Set it to `true` for implicit TLS, commonly on port 465. The transport requires valid certificates. Use a sender the provider authorizes. Local startup works with SMTP unset. Verification and recovery delivery need a configured provider.
+
+Both monitoring flags default to `false`. Enable `MONITOR_EXECUTION_ENABLED` only in a controlled environment. Set `MONITOR_SCHEDULER_ENABLED=true` as well to start scheduled checks. The application has one monitoring process. Production execution additionally requires independent egress verification before setting the confirmation flag. [Deployment checklist](deployment-readiness.md)
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| PostgreSQL rejects login (`28P01`) | Run `psql -h localhost -p 5432 -U wolfsense_app -d wolfsense -W -c "SELECT 1;"`. The password prompt takes the original password. In the URL, encode reserved characters once. Check whether the shell already set `DATABASE_URL`. If the original password is rejected, ask the database owner to confirm the role and provision the intended credential. |
+| PostgreSQL connection refused or timed out | Check that the service is running and listening on the URL's host and port. Verify the destination is the intended local server before retrying. |
+| Database missing or permission denied | Confirm the database name, role login, `CONNECT`, and schema permissions with the database owner. The local migration role needs DDL rights. Keep application users out of superuser roles. |
+| Invalid server configuration | Read the variable names in the startup error. Check for placeholders, stray whitespace or overrides, mismatched secret formats, and a partially configured SMTP group. |
+| Missing relation or pending migrations | Check `public.pgmigrations` in the database the app actually uses. Readiness only checks connectivity. Apply pending migrations explicitly to the intended database after reviewing them. |
+| API or Vite port in use | Free the intended port or update the API port and Vite proxy together. The default proxy targets port 5000. Vite development uses strict port 5173. Preview serves the build and has no API proxy. |
+| Vite API requests fail | Check the direct `/api/v1/ready` endpoint first, then through port 5173. Keep requests on one browser origin to preserve cookies and CSRF checks. |
+| OTP email is missing | Check SMTP host, TLS mode, credentials, authorized sender, provider delivery logs, and the spam folder. A provider acceptance response does not guarantee inbox delivery. Wait for the resend cooldown. |
+| Verified workspace is unavailable | Sign in and finish email verification. Verify that cookies are enabled and keep the same browser origin through the flow. |
+| Session is missing or expired | Sign in again. If the UI shows a connection problem, restore the API connection first and use the retry action. Browsers without Web Locks cannot perform coordinated session rotation, monitor management, account writes, or confirmed remote sign-out. |
+| Check Now or automatic checks are inactive | Check both execution flags, the latest migrations, and the monitor's Active state. Scheduled checks also require a verified owner. Review logs if cleanup fails or the scheduler does not start. |
+| Rate limit or monitor cooldown | Wait for `Retry-After`. A completed manual check starts a 60-second monitor cooldown. |
+| Empty charts or unavailable metrics | Pick a range with observations for the current target. Without conclusive samples, uptime is unavailable. Check history for previous targets and distinguish a paused monitor from an observed failure. |
+| Target revision mismatch | Refresh from Monitor Details. Configuration, statistics, and history each use their own database snapshot. Restart history at page one if its cursor belongs to an earlier revision. |
+| Manual-check result is uncertain | Use **Check result** to look up the original attempt. A missing result is still unconfirmed. The client does not replay the check automatically. |
+
+## Live tests
+
+Use a disposable loopback PostgreSQL instance and a fresh database per script. Each script checks its expected database name and port. Start from the repository root and set `NODE_ENV=test`, `DATABASE_URL`, the guard variable below, and a test-only access key. Run the migration command first except for the suites marked **Empty**, which exercise migration changes themselves. Keep both monitoring flags off unless indicated and leave the production confirmation flag off for all local fixtures.
+
+| Live script under `server/tests/` unless noted | Database suffix after `wolfsense_` | Port variable suffix after `WOLFSENSE_` | Database or flags |
+| --- | --- | --- | --- |
+| `session-lifecycle.live.js` | `session_test` | `SESSION_TEST_PORT` | Migrated |
+| `email-verification.live.js` | `otp_test` | `OTP_TEST_PORT` | Migrated, fake mail |
+| `password-reset.live.js` | `reset_test` | `RESET_TEST_PORT` | Migrated, fake mail |
+| `monitors.live.js` | `monitors_test` | `MONITORS_TEST_PORT` | Empty |
+| `monitor-create.live.js` | `monitor_api_test` | `MONITOR_API_TEST_PORT` | Migrated |
+| `monitor-read.live.js` | `monitor_read_test` | `MONITOR_READ_TEST_PORT` | Migrated |
+| `monitor-mutation.live.js` | `monitor_mutation_test` | `MONITOR_MUTATION_TEST_PORT` | Migrated |
+| `monitor-check.live.js` | `monitor_check_test` | `MONITOR_CHECK_TEST_PORT` | Empty |
+| `manual-check.live.js` | `manual_check_test` | `MANUAL_CHECK_TEST_PORT` | Migrated, execution on |
+| `monitor-scheduler.live.js` | `monitor_scheduler_test` | `SCHEDULER_TEST_PORT` | Empty, execution and scheduler on |
+| `monitor-stats.live.js` | `monitor_stats_test` | `STATS_TEST_PORT` | Migrated |
+| `monitor-history.live.js` | `history_test` | `HISTORY_TEST_PORT` | Migrated, execution on |
+| `account-settings.live.js` | `settings_test` | `SETTINGS_TEST_PORT` | Migrated |
+| `integrated-browser.live.js` | `integrated_test` | `INTEGRATED_TEST_PORT` | Migrated, fake mail, execution and scheduler on |
+| `client/tests/dashboard.live.js` | `overview_test` | `OVERVIEW_TEST_PORT` | Migrated |
+| `client/tests/monitor-details.live.js` | `details_test` | `DETAILS_TEST_PORT` | Migrated, execution on |
+| `client/tests/ui-refinement.live.js` | `ui_test` | `UI_TEST_PORT` | Migrated |
+
+For fake mail, use `SMTP_HOST=smtp.example.test`, set the rest of the SMTP group to disposable placeholders, and generate a separate fake OTP key. The relevant tests substitute a mail transport. The live monitor checks use controlled fixtures for DNS or execution where needed.
+
+For browser suites, install `playwright-core` in a separate tooling directory and point `WOLFSENSE_BROWSER_MODULE` at its absolute module entry path. Point `WOLFSENSE_BROWSER_EXECUTABLE` at a local Chromium executable. Run each script with Node, for example `node client/tests/ui-refinement.live.js`. Optionally set `WOLFSENSE_UI_SCREENSHOTS` to save fixture captures. For the transport-only run use `npm test -- tests/health-check.test.js tests/health-check-transport.test.js` from `server/`.
