@@ -3,6 +3,7 @@ import { monitorPolicy } from '../src/config/monitor.js';
 import * as repository from '../src/repositories/incident.repository.js';
 import { cancelForMonitorUpdate, evaluateIncident } from '../src/services/incident.service.js';
 
+vi.mock('../src/db/index.js', () => ({ getPool: vi.fn() }));
 vi.mock('../src/repositories/incident.repository.js');
 const client = {};
 const down = { id: 'second', monitorId: 'monitor', targetRevision: 3, outcome: 'DOWN',

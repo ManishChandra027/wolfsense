@@ -1,7 +1,19 @@
 import { monitorPolicy } from '../config/monitor.js';
 import {
-  cancelIncident, latestIncident, openIncident, recentScheduledChecks, resolveIncident,
+  cancelIncident, latestIncident, openIncident, readOwnerIncidents, recentScheduledChecks, resolveIncident,
 } from '../repositories/incident.repository.js';
+import { ApiError } from '../utils/ApiError.js';
+import { encodeIncidentCursor } from '../utils/incidentCursor.js';
+
+export async function listOwnerIncidents(userId, options) {
+  const { limit, monitorId } = options;
+  const rows = await readOwnerIncidents(userId, options);
+  if (monitorId && !rows.length) throw new ApiError(404, 'Monitor not found.', 'MONITOR_NOT_FOUND');
+  const incidents = rows.slice(0, limit).filter((row) => row.id !== null);
+  const hasMore = rows.length > limit;
+  const nextCursor = hasMore ? encodeIncidentCursor(incidents.at(-1), options) : null;
+  return { incidents, pagination: { limit, hasMore, nextCursor } };
+}
 
 // Both callers hold the monitor row lock until their transaction commits.
 export async function evaluateIncident(client, check) {

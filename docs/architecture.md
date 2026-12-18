@@ -187,7 +187,13 @@ The server starts scheduling after listening only when both safety flags are exp
 
 ## Incident storage
 
-An observation records one check result. An [incident](database.md#incident-history) tracks a confirmed outage across checks and survives observation expiry. Incidents are internal. There is no incident API or notification delivery.
+An observation records one check result. An [incident](database.md#incident-history) tracks a confirmed outage across checks and survives observation expiry. Verified users can read incident history. Only the existing monitoring services change incident state.
+
+### Incident reads
+
+[`GET /api/v1/incidents`](api.md#incident-history) shares monitor read limits, session verification and the private no-store policy. The repository joins incidents to monitors scoped by the session owner. With a monitor filter, a left join preserves the owned monitor even when status or pagination excludes all incidents. The service removes the empty row. A missing or inaccessible monitor produces no row and returns the same 404.
+
+One parameterized statement selects the public fields, current name and revision comparison. It orders by `(started_at DESC, id DESC)` and returns at most one extra row to detect another page. The versioned base64url cursor carries the last visible UTC timestamp at microsecond precision, UUID, status and monitor filters. It is a position in changing data. Ownership is checked independently on every page.
 
 ### Incident detection rules
 

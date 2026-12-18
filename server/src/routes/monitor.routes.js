@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { listIncidents } from '../controllers/incident.controller.js';
+import { validateIncidentList } from '../validations/incident.validation.js';
 import { checkNow, create, get, getCheck, list, listChecks, remove, update } from '../controllers/monitor.controller.js';
 import { dashboardStats, monitorStats } from '../controllers/monitor-stats.controller.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
@@ -25,6 +27,7 @@ const readAccess = [
 ];
 
 router.get('/monitors', readAccess, validateListMonitors, list);
+router.get('/incidents', readAccess, validateIncidentList, listIncidents);
 const statsAccess = [
   monitorStatsLimits.process, monitorStatsLimits.ip, requireAuth, requireVerifiedUser, monitorStatsLimits.account,
 ];

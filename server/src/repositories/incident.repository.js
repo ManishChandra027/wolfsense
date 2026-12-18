@@ -1,3 +1,29 @@
+import { getPool } from '../db/index.js';
+
+export async function readOwnerIncidents(userId, { monitorId, status, cursor, limit }) {
+  const values = [userId, limit + 1];
+  const bind = (value) => '$' + values.push(value);
+  const conditions = ['i.monitor_id = m.id'];
+  if (status) conditions.push('i.status = ' + bind(status));
+  if (cursor) {
+    conditions.push(`(i.started_at, i.id) < (${bind(cursor.startedAt)}::timestamptz, ${bind(cursor.id)}::uuid)`);
+  }
+  // A filtered, owned monitor must still produce one row when no incidents match.
+  const { rows } = await getPool().query(
+    `SELECT i.id, i.monitor_id AS "monitorId", m.name AS "monitorName",
+       i.target_revision AS "targetRevision", i.status,
+       to_char(i.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "startedAt",
+       to_char(i.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "endedAt",
+       i.end_reason AS "endReason", (i.target_revision <> m.target_revision) AS "isHistorical"
+     FROM public.monitors m
+     ${monitorId ? 'LEFT JOIN' : 'JOIN'} public.incidents i ON ${conditions.join(' AND ')}
+     WHERE m.user_id = $1${monitorId ? ' AND m.id = ' + bind(monitorId) : ''}
+     ORDER BY i.started_at DESC, i.id DESC LIMIT $2`,
+    values,
+  );
+  return rows;
+}
+
 export async function latestIncident(client, monitorId, targetRevision) {
   const { rows: [incident] } = await client.query(
     `SELECT status, to_char(COALESCE(ended_at, started_at) AT TIME ZONE 'UTC',

@@ -2,7 +2,7 @@
 
 All paths below are relative to `/api/v1`. Browser clients use the same origin as the API. [Local setup](../README.md#getting-started)
 
-- Keep the cookies returned by login and send them on requests that need a session. Auth and monitor responses use `Cache-Control: no-store`.
+- Keep the cookies returned by login and send them on requests that need a session. Auth, monitor and incident responses use `Cache-Control: no-store`.
 - Every auth or monitor write requires `X-CSRF-Protection: 1`. If an `Origin` header is present, it must match the allowlist exactly. Cross-site Fetch Metadata, a literal `null` origin, and missing CSRF headers are rejected with `403 CROSS_SITE_REQUEST`, `UNTRUSTED_ORIGIN`, or `CSRF_HEADER_REQUIRED`.
 - Success responses have `success: true`, `message`, and `data` where listed. Error responses contain `success: false`, `message`, `code`, and `requestId`, with optional safe `details` for validation. The generated `X-Request-Id` header correlates with server logs.
 - Shared errors include `400 INVALID_JSON` or `VALIDATION_ERROR`, `413 PAYLOAD_TOO_LARGE` above 100 KB, `429 RATE_LIMITED` with `Retry-After`, and `500 INTERNAL_SERVER_ERROR`. The API returns `404 ROUTE_NOT_FOUND` for unknown routes.
@@ -72,6 +72,7 @@ All monitor endpoints require a verified active session. UUIDs identify monitors
 | --- | --- | --- | --- |
 | `POST /monitors` | JSON `name`, `targetUrl`, optional `intervalSeconds` | `201` with `data.monitor`. Starts active. | `400 INVALID_MONITOR_URL` or `MONITOR_TARGET_NOT_ALLOWED`. `409 MONITOR_LIMIT_REACHED`. `503 MONITOR_DNS_UNAVAILABLE`. |
 | `GET /monitors` | Query `limit`, `cursor`, `isActive` | `200` with `data.monitors` and `data.pagination` | `400 INVALID_MONITOR_CURSOR` |
+| `GET /incidents` | [Incident filters](#incident-history) | `200` with `data.incidents` and `data.pagination` | `400 INVALID_INCIDENT_CURSOR` or `404 MONITOR_NOT_FOUND` |
 | `GET /monitors/:monitorId` | UUID path parameter | `200` with `data.monitor` including `targetRevision` | `404 MONITOR_NOT_FOUND` |
 | `PATCH /monitors/:monitorId` | Nonempty subset of `name`, `targetUrl`, `intervalSeconds`, `isActive` | `200` with `data.monitor` | `400 INVALID_MONITOR_URL` or `MONITOR_TARGET_NOT_ALLOWED` for a replacement. `503 MONITOR_DNS_UNAVAILABLE`. |
 | `DELETE /monitors/:monitorId` | No body or `{}` | `200`. Permanently deletes the monitor and its observations. | `404 MONITOR_NOT_FOUND` |
@@ -146,6 +147,48 @@ Uptime is `UP / (UP + DOWN) × 100`. Mean latency includes every measured respon
 
 Rows use the check shape above. With `revision=all`, previous targets report `isHistorical: true`. If a target changes between current-target pages, restart at page one on `409 STALE_HISTORY_CURSOR`. History and statistics exclude observations beyond their supported retention window, and a request can see a different snapshot from an earlier page.
 
+### Incident history
+
+`GET /api/v1/incidents` lists incidents across all monitors owned by the verified account, including paused monitors and previous target revisions. A read never starts a check or changes incident state.
+
+| Optional parameter | Accepted values | Default |
+| --- | --- | --- |
+| `status` | `OPEN`, `RESOLVED`, `CANCELLED` | All states |
+| `monitorId` | Monitor UUID | All owned monitors |
+| `limit` | Integer from 1 to 50 | 20 |
+| `cursor` | Opaque `nextCursor` from the preceding page | First page |
+
+For example, `GET /api/v1/incidents?status=OPEN&limit=20` can return the following page.
+
+```json
+{
+  "success": true,
+  "message": "Incidents retrieved successfully.",
+  "data": {
+    "incidents": [
+      {
+        "id": "c216c90e-a23f-4e2f-9838-e01cb4454637",
+        "monitorId": "1cce4208-7353-46aa-89ce-3655169a964d",
+        "monitorName": "Storefront",
+        "targetRevision": 2,
+        "status": "OPEN",
+        "startedAt": "2026-12-18T08:12:30.123456Z",
+        "endedAt": null,
+        "endReason": null,
+        "isHistorical": false
+      }
+    ],
+    "pagination": { "limit": 20, "hasMore": false, "nextCursor": null }
+  }
+}
+```
+
+`monitorName` is the current saved name. `isHistorical` indicates that the incident's target revision differs from the current one. UTC timestamps retain six fractional digits. The first qualifying failure supplies `startedAt`. Closed incidents have an `endedAt` and an `endReason` of `RECOVERED`, `MONITOR_PAUSED` or `TARGET_CHANGED`.
+
+Pages sort by start time descending, then incident UUID descending. While `hasMore` is true, send `nextCursor` with the same status and monitor filters. Page size may change. Each page reflects a fresh database snapshot. An owned monitor with no matches returns an empty array.
+
+Examples of errors include `400 VALIDATION_ERROR` for `limit=51`, `400 INVALID_INCIDENT_CURSOR` for a changed filter and `404 MONITOR_NOT_FOUND` for either a missing or another user's monitor. A missing session returns `401 AUTH_REQUIRED` and an unverified account returns `403 EMAIL_NOT_VERIFIED`.
+
 ### Request limits
 
 Limits are independent by action and return `429 RATE_LIMITED` with `Retry-After`. Process counters are per minute. Direct-peer and identity counters are per 15 minutes. A peer is the direct IPv4 socket address or IPv6 /56. These in-memory limits reset on restart.
@@ -164,7 +207,7 @@ Limits are independent by action and return `429 RATE_LIMITED` with `Retry-After
 | Update profile | 120 | 30 | 20 per account |
 | Change password | 60 | 15 | 5 per account |
 | Create monitor | 120 | 30 | 20 per account |
-| Read monitor, history, or stored attempt | 600 | 300 | 180 per account |
+| Read monitor, history, incidents or stored attempt | 600 | 300 | 180 per account |
 | Edit or delete monitor | 180 | 60 | 40 per account |
 | Manual check | 30 | 20 | 10 per account |
 | Dashboard or monitor statistics | 120 | 60 | 40 per account |
