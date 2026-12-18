@@ -1,4 +1,5 @@
-import { formatMetric, formatUtcWithSeconds } from '../../lib/dashboardDisplay.js';
+import { formatLocalWithSeconds } from '../../lib/dateTime.js';
+import { formatMetric } from '../../lib/dashboardDisplay.js';
 import { monitorFailureLabels } from '../../lib/monitorDisplay.js';
 import { dashboardRanges } from '../../validations/monitorStats.validation.js';
 import { AuthError } from '../auth/AuthFormShell.jsx';
@@ -19,7 +20,7 @@ const columns = ['Checked at', 'Outcome', 'HTTP status', 'Response time', 'Durat
 function checkCells(check) {
   return [
     <div className="grid gap-1">
-      <time dateTime={check.checkedAt}>{formatUtcWithSeconds(check.checkedAt)}</time>
+      <time dateTime={check.checkedAt}>{formatLocalWithSeconds(check.checkedAt)}</time>
       {check.isHistorical && <StatusBadge variant="info" className="w-fit">Previous target</StatusBadge>}
     </div>,
     <StatusBadge variant={variants[check.outcome]}>{check.outcome}</StatusBadge>,

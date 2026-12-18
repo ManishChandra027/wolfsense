@@ -10,6 +10,7 @@ import { confirmEmailCode, requestEmailCode } from '../features/auth/sessionCoor
 import { useAuthAction } from '../hooks/useAuthAction.js';
 import { useAuthForm } from '../hooks/useAuthForm.js';
 import { useCountdown } from '../hooks/useCountdown.js';
+import { useOtpCooldown } from '../hooks/useOtpCooldown.js';
 import { normalizeApiError } from '../lib/apiHandler.js';
 import { verifyEmailSchema } from '../validations/auth.validation.js';
 
@@ -17,7 +18,7 @@ export default function VerifyEmail() {
   const user = useSelector(selectAuthUser);
   const navigate = useNavigate();
   const send = useAuthAction();
-  const resend = useCountdown();
+  const resend = useOtpCooldown('verification', user.id);
   const expiry = useCountdown();
   const form = useAuthForm(verifyEmailSchema, async (values) => {
     await confirmEmailCode(values);
@@ -44,7 +45,7 @@ export default function VerifyEmail() {
     <AuthFormShell title="Verify your email" description={`Request a six-digit code for ${user.email}.`}>
       <div className="grid gap-4">
         <AuthError failure={send.failure} />
-        <Button variant="secondary" disabled={resend.seconds > 0 || verifying} loading={send.pending}
+        <Button variant="secondary" disabled={resend.disabled || verifying} loading={send.pending}
           loadingText="Requesting code…" onClick={() => send.run(sendCode)}>
           {resend.seconds > 0 ? `Resend in ${resend.seconds}s` : 'Send verification code'}
         </Button>

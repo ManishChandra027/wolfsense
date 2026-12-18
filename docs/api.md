@@ -33,7 +33,7 @@ An active access cookie is checked against a live database session. Session-prot
 | `PATCH /auth/profile` | Verified active session | `fullName` | `200`, `data.user`, existing sessions stay active | Shared verification and session errors |
 | `POST /auth/change-password` | Verified active session | `currentPassword` and `newPassword` | `200` after updating the password, revoking all sessions, and clearing cookies | `400 INVALID_CURRENT_PASSWORD` or `409 PASSWORD_CHANGED` if another change won the race |
 
-Names are trimmed to 2–80 Unicode code points. Emails are trimmed, lowercased, and limited to 254 characters. New passwords have 15–128 Unicode code points and preserve spaces. Current passwords and login accept 1–128 code points. The new password must differ from the current one for a signed-in change. OTPs keep leading zeros.
+Names are trimmed to 2–80 Unicode code points. Emails are trimmed, lowercased, and limited to 254 characters. New passwords have 8–128 Unicode code points and preserve spaces. Current passwords and login accept 1–128 code points. The new password must differ from the current one for a signed-in change. OTPs keep leading zeros.
 
 All three cookies are host-only, HttpOnly, SameSite=Lax, and Secure in production. `accessToken` covers `/api/v1` and lasts up to 15 minutes. `refreshToken` covers `/api/v1/auth` and rotates within the original seven-day session expiry. Reusing a consumed refresh token revokes its session. `passwordResetToken` covers only `/api/v1/auth/reset-password` and has a maximum lifetime of ten minutes. Logout leaves cookies available if the server cannot confirm revocation. [Session and recovery design](architecture.md#authentication-session-lifecycle)
 
@@ -125,10 +125,10 @@ If the outcome of a POST is uncertain, query the stored attempt using the same I
 
 ### Statistics
 
-Use `range=24h` (default), `7d`, or `30d`. Both endpoints return `range`, inclusive `from`, exclusive `to`, and `bucketInterval` (`1h` for 24 hours, `1d` otherwise). UTC series buckets include `bucketStart` and the metric fields below. Empty buckets have zero counts and null metrics.
+Use `range=1h`, `24h` (default), `7d`, or `30d`. Both endpoints return `range`, inclusive `from`, exclusive `to`, and `bucketInterval` (`1m`, `15m`, `1h`, or `6h` respectively). UTC series buckets include `bucketStart` and the metric fields below. Empty buckets have zero counts and null metrics.
 
 - Metrics are `totalChecks`, `upChecks`, `downChecks`, `unknownChecks`, `uptimePercentage`, `averageResponseTimeMs`, and `responseSampleCount`. The summary adds `manualChecks` and `scheduledChecks`.
-- Dashboard summaries add `totalMonitors`, `activeMonitors`, `pausedMonitors`, `upMonitors`, `downMonitors`, `unknownMonitors`, and `pendingMonitors`. Each entry in `monitors` has `id`, `name`, `isActive`, `latestOutcome`, `latestCheckAt`, `uptimePercentage`, `averageResponseTimeMs`, and `totalChecks`.
+- Dashboard summaries add `totalMonitors`, `activeMonitors`, `pausedMonitors`, `upMonitors`, `downMonitors`, `unknownMonitors`, and `pendingMonitors`. Each entry in `monitors` has `id`, `name`, `endpoint` (host and path only), `isActive`, `latestOutcome`, `latestCheckAt`, `uptimePercentage`, `averageResponseTimeMs`, `totalChecks`, and `recentChecks`. The latter contains the latest eight retained checks for the current target, oldest first, independent of the selected metric range.
 - Per-monitor `monitor` has `id`, `name`, `isActive`, `targetRevision`, `latestOutcome`, `latestCheckAt`, `latestStatusCode`, `latestResponseTimeMs`, and `latestFailureCode`. The last retained observation for the current revision can predate the chosen window.
 
 Uptime is `UP / (UP + DOWN) × 100`. Mean latency includes every measured response, including errors and zero-millisecond readings. Account totals use the underlying current-revision samples. [Statistics design](architecture.md#monitoring-statistics)
@@ -137,7 +137,7 @@ Uptime is `UP / (UP + DOWN) × 100`. Mean latency includes every measured respon
 
 | Filter | Values | Default |
 | --- | --- | --- |
-| `range` | `24h`, `7d`, `30d` | `24h` |
+| `range` | `1h`, `24h`, `7d`, `30d` | `24h` |
 | `outcome` | `UP`, `DOWN`, `UNKNOWN` | All |
 | `source` | `MANUAL`, `SCHEDULED` | Both |
 | `revision` | `current` or `all` | `current` |

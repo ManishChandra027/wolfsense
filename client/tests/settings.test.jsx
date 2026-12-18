@@ -188,15 +188,15 @@ it.each([false, true])('does not replay an uncertain password change, with sessi
   expect(calls.map(({ url }) => url)).toEqual(['/auth/me', '/auth/change-password', '/auth/me']);
 });
 
-it('keeps the settings and header theme controls synchronized', async () => {
+it('shows theme controls only in Appearance', async () => {
   open();
   await settings();
   const appearance = within(screen.getByRole('region', { name: 'Appearance' }));
   const header = within(screen.getByRole('banner'));
   fireEvent.click(appearance.getByRole('radio', { name: 'Dark' }));
-  expect(header.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  expect(header.queryByRole('radio', { name: 'Dark' })).toBeNull();
   expect(document.documentElement.dataset.theme).toBe('dark');
-  fireEvent.click(header.getByRole('radio', { name: 'System' }));
+  fireEvent.click(appearance.getByRole('radio', { name: 'System' }));
   expect(appearance.getByRole('radio', { name: 'System' })).toBeChecked();
   expect(localStorage.getItem('wolfsense-theme')).toBe('system');
 });

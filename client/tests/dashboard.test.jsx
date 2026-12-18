@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { store } from '../src/app/store.js';
 import { sessionAuthenticated } from '../src/features/auth/authSlice.js';
 import { api } from '../src/lib/axios.js';
+import { formatLocalDateTime } from '../src/lib/dateTime.js';
+import PerformanceCharts from '../src/components/charts/PerformanceCharts.jsx';
 import Dashboard from '../src/pages/Dashboard.jsx';
 import { dashboardStatsFor } from '../src/validations/monitorStats.validation.js';
 
@@ -13,7 +15,7 @@ import { dashboardStatsFor } from '../src/validations/monitorStats.validation.js
 vi.mock('recharts', () => {
   const Graphic = () => null;
   return {
-    CartesianGrid: Graphic, Line: Graphic, LineChart: Graphic, Tooltip: Graphic, XAxis: Graphic, YAxis: Graphic,
+    CartesianGrid: Graphic, Line: Graphic, LineChart: () => <svg role="img" />, Tooltip: Graphic, XAxis: Graphic, YAxis: Graphic,
     ResponsiveContainer: ({ children }) => children,
   };
 });
@@ -26,7 +28,7 @@ const empty = { totalChecks: 0, upChecks: 0, downChecks: 0, unknownChecks: 0,
   uptimePercentage: null, averageResponseTimeMs: null, responseSampleCount: 0 };
 const sample = { ...empty, totalChecks: 35, upChecks: 27, downChecks: 8,
   uptimePercentage: 77.14, averageResponseTimeMs: 0, responseSampleCount: 27 };
-const ranges = { '24h': 25, '7d': 8, '30d': 31 };
+const ranges = { '1h': 61, '24h': 97, '7d': 169, '30d': 121 };
 const adapter = api.defaults.adapter;
 let requests, handle, cookieOwner;
 
@@ -34,19 +36,25 @@ function fixture(range = '24h', { hasMonitors = true, hasSamples = true } = {}) 
   const value = hasSamples && hasMonitors ? sample : empty;
   const active = Number(hasMonitors);
   return {
-    range, from: '2026-11-06T12:30:00.000000Z', to: end, bucketInterval: range === '24h' ? '1h' : '1d',
+    range, from: '2026-11-06T12:30:00.000000Z', to: end, bucketInterval: { '1h': '1m', '24h': '15m', '7d': '1h', '30d': '6h' }[range],
     summary: { ...value, totalMonitors: active * 2, activeMonitors: active, pausedMonitors: active,
       upMonitors: hasSamples ? active : 0, downMonitors: 0, unknownMonitors: 0, pendingMonitors: hasSamples ? 0 : active,
       manualChecks: 0, scheduledChecks: value.totalChecks },
     monitors: hasMonitors ? [
       { id, name: 'Checkout API', isActive: true, latestOutcome: hasSamples ? 'UP' : null, latestCheckAt: hasSamples ? end : null,
+        endpoint: 'api.example.com/health', recentChecks: hasSamples ? [
+          { checkedAt: '2026-12-06T12:29:00Z', source: 'SCHEDULED', outcome: 'DOWN', statusCode: 503,
+            responseTimeMs: 32, failureCode: 'HTTP_STATUS_ERROR' },
+          { checkedAt: end, source: 'MANUAL', outcome: 'UP', statusCode: 200, responseTimeMs: 0, failureCode: null },
+        ] : [],
         uptimePercentage: value.uptimePercentage, averageResponseTimeMs: value.averageResponseTimeMs, totalChecks: value.totalChecks },
       { id: '00000000-0000-4000-8000-000000000002', name: 'Archived API', isActive: false, latestOutcome: null,
+        endpoint: 'archived.example.com/', recentChecks: [],
         latestCheckAt: null, uptimePercentage: null, averageResponseTimeMs: null, totalChecks: 0 },
     ] : [],
     series: Array.from({ length: ranges[range] }, (_, index) => ({
       ...(index === 1 ? value : empty),
-      bucketStart: new Date(Date.UTC(2026, 10, 5) + index * (range === '24h' ? 1 : 24) * 3_600_000).toISOString(),
+      bucketStart: new Date(Date.UTC(2026, 10, 5) + index * { '1h': 1, '24h': 15, '7d': 60, '30d': 360 }[range] * 60_000).toISOString(),
     })),
   };
 }
@@ -86,19 +94,45 @@ it.each(Object.keys(ranges))('validates the upper bucket bound for %s and reject
 
 it('renders backend uptime, a zero response, paused status, snapshot, monitor links and missing chart samples', async () => {
   open();
-  const summary = await screen.findByText('Observed uptime', { selector: 'dt' });
+  const summary = within(await screen.findByLabelText('Monitoring summary')).getByText('Observed uptime');
   expect(within(summary.parentElement).getByText('77.14%')).toBeVisible();
   expect(screen.getAllByText('0 ms').length).toBeGreaterThanOrEqual(2);
   expect(screen.getByRole('link', { name: 'Checkout API' })).toHaveAttribute('href', '/dashboard/monitors/' + id);
-  const monitorTable = within(screen.getByRole('table', { name: 'Monitor summaries' }));
-  expect(monitorTable.getByRole('columnheader', { name: 'Configuration' })).toBeInTheDocument();
-  expect(monitorTable.getByRole('columnheader', { name: 'Latest result' })).toBeInTheDocument();
-  expect(screen.getAllByText('Paused').length).toBeGreaterThanOrEqual(1);
+  expect(screen.queryByRole('table', { name: 'Monitor summaries' })).not.toBeInTheDocument();
+  const cards = within(screen.getByRole('region', { name: 'Monitor overview' }));
+  expect(cards.getByRole('heading', { level: 2 })).toHaveTextContent('Monitor overview');
+  expect(cards.queryByText(/oldest first/i)).not.toBeInTheDocument();
+  expect(cards.getByText(formatLocalDateTime(end), { selector: 'time' })).toHaveAttribute('dateTime', end);
+  const totals = cards.getAllByText('Total checks');
+  expect(totals[0]).toHaveTextContent('Total checks 35');
+  expect(totals[1]).toHaveTextContent('Total checks 0');
+  expect(cards.getByText('Paused')).toBeVisible();
   fireEvent.click(await screen.findByText('View response time data', {}, { timeout: 5000 }));
-  const chartTable = screen.getByRole('table', { name: 'Response time buckets in UTC' });
-  expect(within(chartTable).getAllByText('—')).toHaveLength(24);
+  const chartTable = screen.getByRole('table', { name: 'Response time buckets in local time' });
+  expect(within(chartTable).queryByText('—')).toBeNull();
   expect(within(chartTable).getByText('0 ms')).toBeVisible();
   expect(requests.map(({ url, params }) => [url, params.range])).toEqual([['/monitors/stats', '24h']]);
+});
+
+it('shows actual pings oldest first and exposes check details on hover, focus and tap', async () => {
+  open();
+  const cards = within(await screen.findByRole('region', { name: 'Monitor overview' }));
+  expect(cards.getByText('api.example.com/health')).toBeVisible();
+  expect(cards.getByText('Paused')).toBeVisible();
+  expect(cards.getByText('1 up · 1 down')).toBeVisible();
+  expect(cards.getByText('No checks yet')).toBeVisible();
+  const buttons = cards.getAllByRole('button');
+  expect(buttons).toHaveLength(2);
+  fireEvent.mouseEnter(buttons[0]);
+  expect(cards.getByRole('tooltip')).toHaveTextContent('Scheduled · HTTP 503 · 32 ms');
+  expect(cards.getByRole('tooltip')).toHaveTextContent('unsuccessful HTTP status');
+  fireEvent.keyDown(buttons[0], { key: 'Escape' });
+  expect(cards.queryByRole('tooltip')).toBeNull();
+  fireEvent.focus(buttons[1]);
+  expect(cards.getByRole('tooltip')).toHaveTextContent('Manual · HTTP 200 · 0 ms');
+  fireEvent.click(buttons[0]);
+  expect(cards.getByRole('tooltip')).toHaveTextContent('DOWN');
+  expect(requests).toHaveLength(1);
 });
 
 it('aborts an obsolete range read, refreshes only the current range, and rejects a stale result', async () => {
@@ -132,7 +166,7 @@ it('keeps real monitor counts when the window has no observations', async () => 
   handle = () => fixture('24h', { hasSamples: false });
   open();
   expect(await screen.findByText(/Statistics become available/)).toBeVisible();
-  expect(screen.getAllByText('Pending').length).toBe(2);
+  expect(screen.getAllByText('Pending')).toHaveLength(2);
   expect(await screen.findByText('No observed uptime samples in this range.')).toBeVisible();
   expect(screen.queryByText('0 ms')).not.toBeInTheDocument();
 });
@@ -157,4 +191,30 @@ it('rejects a malformed success response without displaying metrics', async () =
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
   expect(screen.queryByText('Total monitors', { selector: 'dt' })).not.toBeInTheDocument();
+});
+
+it('hides empty intervals and pages through measured intervals newest first', () => {
+  const series = Array.from({ length: 7 }, (_, i) => ({
+    ...sample, bucketStart: new Date(Date.UTC(2026, 0, 1, i)).toISOString(), averageResponseTimeMs: i,
+  }));
+  const { rerender } = render(<PerformanceCharts series={[{ ...empty, bucketStart: end }]} interval="1h" />);
+  expect(screen.queryByText(/View .* data/)).toBeNull();
+  rerender(<PerformanceCharts series={series} interval="1h" />);
+  fireEvent.click(screen.getByText('View response time data'));
+  const response = within(screen.getByRole('figure', { name: /Response time over time/ }));
+  expect(response.queryByRole('img')).toBeNull();
+  expect(within(screen.getByRole('figure', { name: /Observed uptime over time/ })).getByRole('img')).toBeVisible();
+  const table = within(screen.getByRole('table'));
+  expect(table.getAllByRole('row')).toHaveLength(6);
+  expect(table.getAllByRole('cell')[1]).toHaveTextContent('6 ms');
+  fireEvent.click(screen.getByText('Older'));
+  expect(table.getAllByRole('row')).toHaveLength(3);
+  expect(table.getByText('0 ms')).toBeVisible();
+  fireEvent.click(screen.getByText('Newer'));
+  expect(table.getByText('6 ms')).toBeVisible();
+  fireEvent.click(screen.getByText('View observed uptime data'));
+  expect(screen.getAllByRole('table')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: 'View response time chart' }));
+  expect(response.getByRole('img')).toBeVisible();
+  expect(screen.getAllByText('27 UP · 8 DOWN · 0 UNKNOWN')[0]).toBeVisible();
 });

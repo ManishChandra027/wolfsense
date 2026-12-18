@@ -35,9 +35,10 @@ export const monitorCheckFailures = {
 };
 
 export const monitorStatsRanges = {
-  '24h': { windowHours: 24, bucketHours: 1, bucketInterval: '1h' },
-  '7d': { windowHours: 168, bucketHours: 24, bucketInterval: '1d' },
-  '30d': { windowHours: 720, bucketHours: 24, bucketInterval: '1d' },
+  '1h': { windowHours: 1, bucketMinutes: 1, bucketInterval: '1m' },
+  '24h': { windowHours: 24, bucketMinutes: 15, bucketInterval: '15m' },
+  '7d': { windowHours: 168, bucketMinutes: 60, bucketInterval: '1h' },
+  '30d': { windowHours: 720, bucketMinutes: 360, bucketInterval: '6h' },
 };
 
 const redirectStatuses = new Set([300, 301, 302, 303, 305, 307, 308]);

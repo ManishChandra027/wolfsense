@@ -5,6 +5,7 @@ import AuthLayout from '../layouts/AuthLayout.jsx';
 import DashboardLayout from '../layouts/DashboardLayout.jsx';
 import MainLayout from '../layouts/MainLayout.jsx';
 import Home from '../pages/Home.jsx';
+import MonitoringWorkflow from '../pages/MonitoringWorkflow.jsx';
 import NotFound from '../pages/NotFound.jsx';
 import AuthGuard from './AuthGuard.jsx';
 
@@ -25,6 +26,7 @@ export default function AppRouter() {
     <Routes>
       <Route element={<MainLayout />}>
         <Route path="/" element={<Home />} />
+        <Route path="/monitoring-workflow" element={<MonitoringWorkflow />} />
         <Route path="*" element={<NotFound />} />
       </Route>
       <Route element={<AuthLayout />}>

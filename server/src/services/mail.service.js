@@ -31,7 +31,7 @@ async function sendMail({ to, subject, text, html }) {
     });
 
     const result = await transport.sendMail({
-      from: env.SMTP_FROM,
+      from: { name: 'WolfSense', address: env.SMTP_FROM },
       to: { address: to, name: '' },
       subject,
       text,
@@ -47,12 +47,26 @@ async function sendMail({ to, subject, text, html }) {
 function sendCodeEmail({ to, otp, expiresIn, subject, action }) {
   // Only generated digits, policy values, and fixed template text enter the content.
   const expiry = `This code expires in ${expiresIn / 60} minutes.`;
-  const unrequested = 'If you did not request this code, you can ignore this email.';
+  const reset = action === 'password reset';
+  const heading = reset ? 'Reset Your Password' : 'Email Verification';
+  const instructions = reset
+    ? 'We received a request to reset your WolfSense password. Use the OTP below to continue.'
+    : 'Thank you for registering with WolfSense. Use the OTP below to verify your email address.';
+  const unrequested = reset
+    ? 'If you did not request a password reset, you can safely ignore this email.'
+    : 'If you did not create this account, you can safely ignore this email.';
   return sendMail({
     to,
     subject,
     text: `Your WolfSense ${action} code is ${otp}.\n\n${expiry}\n${unrequested}`,
-    html: `<h1>WolfSense ${action}</h1><p>Your code is <strong>${otp}</strong>.</p><p>${expiry}</p><p>${unrequested}</p>`,
+    html: `
+      <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+        <h2>${heading}</h2>
+        <p>${instructions}</p>
+        <div style="font-size: 28px; font-weight: bold; letter-spacing: 8px; padding: 12px 0; color: #047857;">${otp}</div>
+        <p>${expiry}</p>
+        <p>${unrequested}</p>
+      </div>`,
   });
 }
 

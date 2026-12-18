@@ -17,7 +17,7 @@ import { useManualMonitorCheck } from '../hooks/useManualMonitorCheck.js';
 import { useMonitorData } from '../hooks/useMonitorData.js';
 import { useMonitorHistory } from '../hooks/useMonitorHistory.js';
 import { normalizeApiError } from '../lib/apiHandler.js';
-import { formatUtc } from '../lib/dashboardDisplay.js';
+import { formatLocalDateTime } from '../lib/dateTime.js';
 import { intervalLabel } from '../lib/monitorDisplay.js';
 import { getMonitor, getMonitorStats } from '../services/monitorService.js';
 
@@ -34,8 +34,9 @@ function MonitorDetail({ userId, monitorId }) {
       throw error;
     }
   }, [userId, monitorId, range, reload]);
-  const stats = useMonitorData(readStats, { respectRetryAfter: true });
-  const history = useMonitorHistory(userId, monitorId, reload);
+  const active = data?.monitor.isActive;
+  const stats = useMonitorData(readStats, { respectRetryAfter: true, autoRefresh: active });
+  const history = useMonitorHistory(userId, monitorId, reload, active);
   const manual = useManualMonitorCheck(userId, monitorId, () => {
     stats.reload();
     history.refreshFirst();
@@ -81,6 +82,9 @@ function MonitorDetail({ userId, monitorId }) {
               onClick={manual.run}>{manual.secondsLeft > 0 ? 'Check again in ' + manual.secondsLeft + 's' : checkLabel}</Button>}
             <MonitorButtons monitor={monitor} actions={actions} disabled={!!manual.pending} hideDelete />
           </div>
+          {active && <p className="text-sm text-secondary-foreground">
+            Automatic checks every {intervalLabel(monitor.intervalSeconds)}. Results refresh every minute while this tab is visible.
+          </p>}
           {observed && !mismatch && <LatestObservation monitor={observed} />}
           {manual.failure && <AuthError failure={manual.failure} />}
           {manual.uncertainAttempt && <Button variant="outline" className="w-fit"
@@ -100,8 +104,8 @@ function MonitorDetail({ userId, monitorId }) {
           <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
             <div className="min-w-0 sm:col-span-2"><dt className="font-medium">Target URL</dt><dd className="mt-1 wrap-anywhere">{monitor.targetUrl}</dd></div>
             <div><dt className="font-medium">Check interval</dt><dd className="mt-1">{intervalLabel(monitor.intervalSeconds)}</dd></div>
-            <div><dt className="font-medium">Created</dt><dd className="mt-1"><time dateTime={monitor.createdAt}>{formatUtc(monitor.createdAt)}</time></dd></div>
-            <div><dt className="font-medium">Last updated</dt><dd className="mt-1"><time dateTime={monitor.updatedAt}>{formatUtc(monitor.updatedAt)}</time></dd></div>
+            <div><dt className="font-medium">Created</dt><dd className="mt-1"><time dateTime={monitor.createdAt}>{formatLocalDateTime(monitor.createdAt)}</time></dd></div>
+            <div><dt className="font-medium">Last updated</dt><dd className="mt-1"><time dateTime={monitor.updatedAt}>{formatLocalDateTime(monitor.updatedAt)}</time></dd></div>
           </dl>
           <div className="border-t border-border pt-3">
             <MonitorDeleteButton monitor={monitor} actions={actions} disabled={!!manual.pending} />

@@ -5,12 +5,12 @@ import Card from '../components/common/Card.jsx';
 import Loader from '../components/common/Loader.jsx';
 import StatsControls from '../components/charts/StatsControls.jsx';
 import AvailabilityBreakdown from '../components/dashboard/AvailabilityBreakdown.jsx';
-import MonitorOverview from '../components/dashboard/MonitorOverview.jsx';
+import MonitorCards from '../components/dashboard/MonitorCards.jsx';
 import OverviewStats from '../components/dashboard/OverviewStats.jsx';
 import { monitorsPath } from '../config/navigation.js';
 import { selectAuthUser } from '../features/auth/authSelector.js';
 import { useMonitorData } from '../hooks/useMonitorData.js';
-import { formatUtc } from '../lib/dashboardDisplay.js';
+import { formatLocalDateTime } from '../lib/dateTime.js';
 import { getDashboardStats } from '../services/monitorService.js';
 
 const PerformanceCharts = lazy(() => import('../components/charts/PerformanceCharts.jsx'));
@@ -18,7 +18,7 @@ const PerformanceCharts = lazy(() => import('../components/charts/PerformanceCha
 function Overview({ user }) {
   const [range, setRange] = useState('24h');
   const read = useCallback((signal) => getDashboardStats(user.id, range, signal), [user.id, range]);
-  const { data, failure, loading, reload, waiting } = useMonitorData(read, { respectRetryAfter: true });
+  const { data, failure, loading, reload, waiting } = useMonitorData(read, { respectRetryAfter: true, autoRefresh: true });
 
   return (
     <section className="grid min-w-0 gap-4 sm:gap-5">
@@ -46,7 +46,7 @@ function Overview({ user }) {
               <section className="grid min-w-0 gap-3" aria-labelledby="performance-title">
                 <h2 id="performance-title" className="text-lg font-semibold">Performance</h2>
                 <p className="text-sm text-secondary-foreground">
-                  {formatUtc(data.from)} – {formatUtc(data.to)}. First and last UTC buckets can be partial.
+                  {formatLocalDateTime(data.from)} – {formatLocalDateTime(data.to)}. First and last buckets can be partial.
                 </p>
                 {data.summary.totalChecks === 0 && (
                   <p className="text-sm text-secondary-foreground">Statistics become available when checks are recorded in this range.</p>
@@ -55,11 +55,17 @@ function Overview({ user }) {
                   <PerformanceCharts series={data.series} interval={data.bucketInterval} />
                 </Suspense>
               </section>
-              <MonitorOverview monitors={data.monitors} />
+              <section className="grid min-w-0 gap-3" aria-labelledby="monitor-overview-title">
+                <h2 id="monitor-overview-title" className="text-lg font-semibold">Monitor overview</h2>
+                <p className="text-sm text-secondary-foreground">
+                  {formatLocalDateTime(data.from)} – {formatLocalDateTime(data.to)}
+                </p>
+                <MonitorCards monitors={data.monitors} />
+              </section>
             </>
           )}
           <p className="text-sm text-secondary-foreground">
-            Data snapshot <time dateTime={data.to}>{formatUtc(data.to)}</time>
+            Data snapshot <time dateTime={data.to}>{formatLocalDateTime(data.to)}</time>
           </p>
         </>
       )}

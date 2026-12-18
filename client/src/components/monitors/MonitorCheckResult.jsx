@@ -1,6 +1,6 @@
 import Card from '../common/Card.jsx';
 import StatusBadge from '../common/StatusBadge.jsx';
-import { formatUtc } from '../../lib/dashboardDisplay.js';
+import { formatLocalDateTime } from '../../lib/dateTime.js';
 import { monitorFailureLabels } from '../../lib/monitorDisplay.js';
 
 const variants = { UP: 'success', DOWN: 'danger', UNKNOWN: 'warning' };
@@ -20,7 +20,7 @@ export default function MonitorCheckResult({ check }) {
         <div><dt className="font-medium">Response time</dt><dd className="tabular-nums">{milliseconds(check.responseTimeMs)}</dd></div>
         <div><dt className="font-medium">Total duration</dt><dd className="tabular-nums">{milliseconds(check.durationMs)}</dd></div>
         <div><dt className="font-medium">Source</dt><dd>Manual</dd></div>
-        <div><dt className="font-medium">Checked at</dt><dd><time dateTime={check.checkedAt}>{formatUtc(check.checkedAt)}</time></dd></div>
+        <div><dt className="font-medium">Checked at</dt><dd><time dateTime={check.checkedAt}>{formatLocalDateTime(check.checkedAt)}</time></dd></div>
       </dl>
     </Card>
   );

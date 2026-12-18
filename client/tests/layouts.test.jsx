@@ -190,10 +190,11 @@ it('keeps unknown dashboard routes inside the protected shell', async () => {
   expect(dashboardNav()).toBe(navigation);
 });
 
-it('uses confirmed account information, account settings, and the existing theme in the header', async () => {
+it('uses confirmed account information, account settings, and the saved theme without a header switcher', async () => {
+  localStorage.setItem('wolfsense-theme', 'dark');
   const { user } = renderDashboard();
   await heading('Overview');
-  await user.click(screen.getByRole('radio', { name: 'Dark' }));
+  expect(screen.queryByRole('radio', { name: 'Dark' })).toBeNull();
   expect(document.documentElement.dataset.theme).toBe('dark');
 
   const accountMenu = screen.getByLabelText('Account menu');

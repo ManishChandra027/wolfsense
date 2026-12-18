@@ -22,7 +22,7 @@ export default function Signup() {
         <AuthField form={form} name="fullName" label="Full name" type="text" autoComplete="name" />
         <AuthField form={form} name="email" label="Email address" type="email" autoComplete="username" />
         <AuthField form={form} name="password" label="Password" type="password" autoComplete="new-password"
-          description="Use at least 15 characters." />
+          description="Use at least 8 characters." />
         <AuthField form={form} name="confirmPassword" label="Confirm password" type="password"
           autoComplete="new-password" visibilityLabel="confirmation password" />
         <Button type="submit" size="lg" loading={form.formState.isSubmitting} loadingText="Creating account…">Create account</Button>

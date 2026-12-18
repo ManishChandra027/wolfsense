@@ -99,7 +99,7 @@ export default function Home() {
       </section>
       <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-border py-3 text-sm text-secondary-foreground">
         <span>WolfSense</span>
-        <a href="#how-it-works" className="inline-flex min-h-10 items-center text-primary underline underline-offset-4">Monitoring workflow</a>
+        <Link to="/monitoring-workflow" className="inline-flex min-h-10 items-center text-primary underline underline-offset-4">Monitoring workflow</Link>
       </footer>
     </>
   );

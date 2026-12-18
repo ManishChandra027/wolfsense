@@ -10,7 +10,7 @@ export default function ForgotPassword() {
   const navigate = useNavigate();
   const form = useAuthForm(emailSchema, async ({ email }) => {
     const { message } = await forgotPassword({ email });
-    navigate('/verify-reset-otp', { state: { email, message } });
+    navigate('/verify-reset-otp', { state: { email, message, deadline: Date.now() + 60_000 } });
   }, { email: '' });
 
   return (

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useWatch } from 'react-hook-form';
 import { useLocation, useNavigate } from 'react-router-dom';
 import AuthField from '../components/auth/AuthField.jsx';
 import { AuthError, AuthFormShell, AuthLink } from '../components/auth/AuthFormShell.jsx';
@@ -6,6 +7,7 @@ import Button from '../components/common/Button.jsx';
 import { exchangeResetOtp } from '../features/auth/sessionCoordinator.js';
 import { useAuthAction } from '../hooks/useAuthAction.js';
 import { useAuthForm } from '../hooks/useAuthForm.js';
+import { useOtpCooldown } from '../hooks/useOtpCooldown.js';
 import { forgotPassword } from '../services/authService.js';
 import { emailSchema, verifyResetSchema } from '../validations/auth.validation.js';
 
@@ -21,6 +23,8 @@ export default function VerifyResetOtp() {
       state: { deadline: Number.isFinite(expiresIn) ? Date.now() + expiresIn * 1_000 : null },
     });
   }, { email: state?.email ?? '', otp: '' });
+  const email = useWatch({ control: form.control, name: 'email' });
+  const cooldown = useOtpCooldown('recovery', email, email.trim().toLowerCase() === state?.email ? state.deadline : 0);
 
   function resendCode() {
     const result = emailSchema.safeParse({ email: form.getValues('email') });
@@ -30,6 +34,7 @@ export default function VerifyResetOtp() {
     }
     void resend.run(async () => {
       const { message } = await forgotPassword(result.data);
+      cooldown.start(60);
       setNotice(message);
     });
   }
@@ -48,8 +53,10 @@ export default function VerifyResetOtp() {
         </fieldset>
       </form>
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <Button variant="outline" disabled={form.formState.isSubmitting} loading={resend.pending}
-          loadingText="Requesting code…" onClick={resendCode}>Resend code</Button>
+        <Button variant="outline" disabled={cooldown.disabled || form.formState.isSubmitting} loading={resend.pending}
+          loadingText="Requesting code…" onClick={resendCode}>
+          {cooldown.seconds ? `Resend in ${cooldown.seconds}s` : 'Resend code'}
+        </Button>
         <AuthLink to="/forgot-password">Restart recovery</AuthLink>
       </div>
     </AuthFormShell>

@@ -95,7 +95,8 @@ async function resolveMonitorHostname(hostname, signal) {
   signal?.throwIfAborted();
   const { deadlineMs, maxConcurrent } = monitorPolicy.dns;
   if (activeResolutions >= maxConcurrent) throw dnsUnavailable();
-  const resolver = new dns.Resolver({ timeout: deadlineMs, tries: 1 });
+  // Leave time for a lost DNS query to be retried within the same overall deadline.
+  const resolver = new dns.Resolver({ timeout: Math.floor(deadlineMs / 2), tries: 2 });
   activeResolutions += 1;
   let timeout;
   let abortListener;

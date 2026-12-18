@@ -6,11 +6,12 @@ export const monitorStatsSql = `
   WITH bounds AS (
     SELECT CURRENT_TIMESTAMP AS window_end,
       CURRENT_TIMESTAMP - $3::integer * INTERVAL '1 hour' AS window_start,
-      $4::integer * INTERVAL '1 hour' AS bucket_step,
+      $4::integer * INTERVAL '1 minute' AS bucket_step,
       TIMESTAMPTZ '1970-01-01 00:00:00+00' AS bucket_origin
   ),
   owned AS MATERIALIZED (
-    SELECT id, name, is_active, target_revision, created_at
+    SELECT id, name, is_active, target_revision, created_at,
+      split_part(split_part(target_url, '://', 2), '?', 1) AS endpoint
     FROM public.monitors
     WHERE user_id = $1 AND ($2::uuid IS NULL OR id = $2)
   ),
@@ -42,6 +43,7 @@ export const monitorStatsSql = `
     COALESCE((
       SELECT jsonb_agg(jsonb_build_object(
         'id', m.id, 'name', m.name, 'isActive', m.is_active, 'targetRevision', m.target_revision,
+        'endpoint', m.endpoint, 'recentChecks', COALESCE(latest.recent_checks, '[]'::jsonb),
         'latestOutcome', latest.outcome,
         'latestCheckAt', to_char(latest.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
         'latestStatusCode', latest.status_code, 'latestResponseTimeMs', latest.response_time_ms,
@@ -51,12 +53,21 @@ export const monitorStatsSql = `
       FROM owned m
       LEFT JOIN metrics s ON s.monitor_id = m.id
       LEFT JOIN LATERAL (
-        SELECT c.outcome, c.checked_at, c.status_code, c.response_time_ms, c.failure_code
-        FROM public.monitor_checks c
-        WHERE c.monitor_id = m.id AND c.target_revision = m.target_revision
-          AND c.checked_at >= b.window_end - $5::integer * INTERVAL '24 hours'
-          AND c.checked_at < b.window_end
-        ORDER BY c.checked_at DESC, c.id DESC LIMIT 1
+        SELECT recent.*, CASE WHEN $2::uuid IS NULL THEN jsonb_agg(jsonb_build_object(
+          'outcome', outcome, 'source', source, 'statusCode', status_code,
+          'responseTimeMs', response_time_ms, 'failureCode', failure_code,
+          'checkedAt', to_char(checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+        )) OVER (ORDER BY checked_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        END AS recent_checks
+        FROM (
+          SELECT c.id, c.outcome, c.source, c.checked_at, c.status_code, c.response_time_ms, c.failure_code
+          FROM public.monitor_checks c
+          WHERE c.monitor_id = m.id AND c.target_revision = m.target_revision
+            AND c.checked_at >= b.window_end - $5::integer * INTERVAL '24 hours'
+            AND c.checked_at < b.window_end
+          ORDER BY c.checked_at DESC, c.id DESC LIMIT CASE WHEN $2::uuid IS NULL THEN 8 ELSE 1 END
+        ) recent
+        ORDER BY checked_at DESC, id DESC LIMIT 1
       ) latest ON true
     ), '[]'::jsonb) AS monitors,
     (
@@ -72,9 +83,9 @@ export const monitorStatsSql = `
   FROM bounds b
 `;
 
-export async function readMonitorStats(userId, monitorId, { windowHours, bucketHours }) {
+export async function readMonitorStats(userId, monitorId, { windowHours, bucketMinutes }) {
   const { rows: [stats] } = await getPool().query(monitorStatsSql, [
-    userId, monitorId, windowHours, bucketHours, monitorPolicy.scheduler.retentionDays,
+    userId, monitorId, windowHours, bucketMinutes, monitorPolicy.scheduler.retentionDays,
   ]);
   return stats;
 }

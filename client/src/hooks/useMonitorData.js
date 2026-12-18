@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizeApiError } from '../lib/apiHandler.js';
 
-export function useMonitorData(read, { respectRetryAfter = false } = {}) {
+export function useMonitorData(read, { respectRetryAfter = false, autoRefresh = false } = {}) {
   const [version, setVersion] = useState(0);
+  const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState(null);
   const [expiredDeadline, setExpiredDeadline] = useState(0);
   const retryAt = useRef(0);
@@ -27,9 +28,17 @@ export function useMonitorData(read, { respectRetryAfter = false } = {}) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [read, version, respectRetryAfter]);
+  }, [read, version, respectRetryAfter, refresh]);
 
   const current = result?.read === read && result.version === version ? result : null;
+  // Keep the current snapshot visible while fetching the next one.
+  useEffect(() => {
+    if (!autoRefresh || !current?.data) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) setRefresh((value) => value + 1);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [autoRefresh, current]);
   const deadline = result?.deadline ?? 0;
   useEffect(() => {
     if (!deadline) return;

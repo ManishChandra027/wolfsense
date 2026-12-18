@@ -99,7 +99,7 @@ it('queries both DNS families for the canonical name and performs no outbound HT
   const clients = [vi.spyOn(globalThis, 'fetch'), vi.spyOn(http, 'request'), vi.spyOn(https, 'request')];
   for (const client of clients) client.mockImplementation(() => { throw new Error('Unexpected HTTP request'); });
   await expect(validateMonitorTarget('https://Example.COM./health')).resolves.toBe(url);
-  expect(dns.Resolver).toHaveBeenCalledExactlyOnceWith({ timeout: monitorPolicy.dns.deadlineMs, tries: 1 });
+  expect(dns.Resolver).toHaveBeenCalledExactlyOnceWith({ timeout: monitorPolicy.dns.deadlineMs / 2, tries: 2 });
   expect(resolve4).toHaveBeenCalledExactlyOnceWith(`${domain}.`);
   expect(resolve6).toHaveBeenCalledExactlyOnceWith(`${domain}.`);
   for (const client of clients) expect(client).not.toHaveBeenCalled();

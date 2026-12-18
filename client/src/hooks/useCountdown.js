@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 export function useCountdown() {
   const [deadline, setDeadline] = useState(0);
@@ -11,11 +11,11 @@ export function useCountdown() {
     return () => clearTimeout(timer);
   }, [deadline, now, seconds]);
 
-  function start(duration) {
+  const start = useCallback((duration) => {
     const started = Date.now();
     setNow(started);
     setDeadline(started + Math.max(0, duration ?? 0) * 1_000);
-  }
+  }, []);
 
   return { seconds, start };
 }

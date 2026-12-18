@@ -3,7 +3,7 @@ import { normalizeApiError } from '../lib/apiHandler.js';
 import { listMonitorChecks } from '../services/monitorService.js';
 import { useMonitorData } from './useMonitorData.js';
 
-export function useMonitorHistory(userId, monitorId, reloadMonitor) {
+export function useMonitorHistory(userId, monitorId, reloadMonitor, active) {
   const [filters, setFilters] = useState({ range: '24h', outcome: '', source: '', revision: 'current' });
   const [cursors, setCursors] = useState([undefined]);
   const [notice, setNotice] = useState('');
@@ -27,7 +27,7 @@ export function useMonitorHistory(userId, monitorId, reloadMonitor) {
       throw error;
     }
   }, [userId, monitorId, filters, cursor, reloadMonitor]);
-  const result = useMonitorData(read, { respectRetryAfter: true });
+  const result = useMonitorData(read, { respectRetryAfter: true, autoRefresh: active && !cursor });
   const { reload } = result;
 
   function refreshFirst() {

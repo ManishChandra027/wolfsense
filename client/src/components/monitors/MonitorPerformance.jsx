@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
-import { formatCount, formatMetric, formatUtc } from '../../lib/dashboardDisplay.js';
+import { formatLocalDateTime } from '../../lib/dateTime.js';
+import { formatCount, formatMetric } from '../../lib/dashboardDisplay.js';
 import { monitorFailureLabels } from '../../lib/monitorDisplay.js';
 import StatsControls from '../charts/StatsControls.jsx';
 import Card from '../common/Card.jsx';
@@ -21,7 +22,7 @@ export function LatestObservation({ monitor }) {
       {latestCheckAt ? (
         <>
           <dl className="grid min-w-0 gap-3 text-sm sm:grid-cols-3">
-            <div><dt className="font-medium">Checked at</dt><dd><time dateTime={latestCheckAt}>{formatUtc(latestCheckAt)}</time></dd></div>
+            <div><dt className="font-medium">Checked at</dt><dd><time dateTime={latestCheckAt}>{formatLocalDateTime(latestCheckAt)}</time></dd></div>
             <div><dt className="font-medium">HTTP status</dt><dd className="tabular-nums">{latestStatusCode ?? '—'}</dd></div>
             <div><dt className="font-medium">Response time</dt><dd className="tabular-nums">{formatMetric(latestResponseTimeMs, ' ms')}</dd></div>
           </dl>
@@ -54,7 +55,7 @@ export default function MonitorPerformance({ stats, range, setRange, mismatch, r
       {data && !mismatch && (
         <>
           <p className="text-sm text-secondary-foreground">
-            {formatUtc(data.from)} – {formatUtc(data.to)}. First and last UTC buckets can be partial.
+            {formatLocalDateTime(data.from)} – {formatLocalDateTime(data.to)}. First and last buckets can be partial.
           </p>
           <PerformanceSummary summary={data.summary} />
           <p className="text-sm text-secondary-foreground">
@@ -66,7 +67,7 @@ export default function MonitorPerformance({ stats, range, setRange, mismatch, r
             <PerformanceCharts series={data.series} interval={data.bucketInterval} />
           </Suspense>
           <p className="text-sm text-secondary-foreground">
-            Data snapshot <time dateTime={data.to}>{formatUtc(data.to)}</time>
+            Data snapshot <time dateTime={data.to}>{formatLocalDateTime(data.to)}</time>
           </p>
         </>
       )}

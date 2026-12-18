@@ -127,6 +127,7 @@ it('accepts an empty request, invalidates the previous challenge, and sends the 
   const [mail] = sendMail.mock.calls[0];
   const issuedOtp = /\b[0-9]{6}\b/.exec(mail.text)[0];
   expect(issuedOtp).not.toBe(otp);
+  expect(mail.from).toEqual({ name: 'WolfSense', address: 'mail@example.test' });
   expect(mail.to).toEqual({ address: destination, name: '' });
   expect(mail.html).toContain(issuedOtp);
   expect(mail.signal).toBeInstanceOf(AbortSignal);

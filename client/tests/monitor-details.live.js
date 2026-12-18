@@ -98,7 +98,7 @@ try {
   const metric = (page, name) => page.getByRole('term').filter({ hasText: new RegExp('^' + name + '$') }).locator('..');
 
   for (const width of [1440, 1024, 768, 375]) {
-    stage = width + 'px layout, themes, data and UTC ranges';
+    stage = width + 'px layout, themes, data and local ranges';
     const context = await browser.newContext({ viewport: { width, height: 950 }, colorScheme: width === 375 ? 'dark' : 'light' });
     try {
       await context.addCookies([{ name: 'accessToken', value: owner.value, url: origin }]);
@@ -114,10 +114,10 @@ try {
       const disclosure = page.getByText('View response time data', { exact: true });
       await disclosure.focus();
       await page.keyboard.press('Enter');
-      const table = page.getByRole('table', { name: 'Response time buckets in UTC' });
+      const table = page.getByRole('table', { name: 'Response time buckets in local time' });
       await table.getByText('0 ms', { exact: true }).first().waitFor();
-      assert.ok(await table.getByText('—', { exact: true }).count() > 0);
-      await disclosure.click();
+      assert.equal(await table.getByText('—', { exact: true }).count(), 0);
+      await page.getByText('View response time chart', { exact: true }).click();
       await page.getByLabel('Time range').selectOption('7d');
       await metric(page, 'Average response time').getByText('40 ms', { exact: true }).waitFor();
       await page.getByLabel('Time range').selectOption('30d');

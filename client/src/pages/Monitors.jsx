@@ -11,7 +11,8 @@ import { monitorsPath } from '../config/navigation.js';
 import { selectAuthUser } from '../features/auth/authSelector.js';
 import { useMonitorActions } from '../hooks/useMonitorActions.js';
 import { useMonitorData } from '../hooks/useMonitorData.js';
-import { intervalLabel, monitorDate } from '../lib/monitorDisplay.js';
+import { formatLocalWithSeconds } from '../lib/dateTime.js';
+import { intervalLabel } from '../lib/monitorDisplay.js';
 import { listMonitors } from '../services/monitorService.js';
 
 function MonitorList({ userId }) {
@@ -73,7 +74,7 @@ function MonitorList({ userId }) {
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary-foreground">
                     <MonitorStatus active={monitor.isActive} />
                     <span>{intervalLabel(monitor.intervalSeconds)}</span>
-                    <time dateTime={monitor.updatedAt}>Updated {monitorDate(monitor.updatedAt)}</time>
+                    <time dateTime={monitor.updatedAt}>Updated {formatLocalWithSeconds(monitor.updatedAt)}</time>
                   </div>
                 </div>
                 <MonitorButtons monitor={monitor} actions={actions} />

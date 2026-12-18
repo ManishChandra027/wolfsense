@@ -2,12 +2,30 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { expect, it, vi } from 'vitest';
+import { AuthError } from '../src/components/auth/AuthFormShell.jsx';
 import Button from '../src/components/common/Button.jsx';
 import Card from '../src/components/common/Card.jsx';
 import FormField from '../src/components/common/FormField.jsx';
 import Input from '../src/components/common/Input.jsx';
 import Loader from '../src/components/common/Loader.jsx';
 import StatusBadge from '../src/components/common/StatusBadge.jsx';
+
+it.each([
+  [400, 'Invalid request body'],
+  [400, 'Invalid OTP'],
+  [401, 'Invalid credentials'],
+  [429, 'Too many requests'],
+  [500, 'Service error'],
+  [503, 'Destination resolution is temporarily unavailable. Try again later.'],
+  [null, 'Network error'],
+])('hides request IDs for %s: %s', (status, message) => {
+  const retryAfterSeconds = status === 429 ? 45 : null;
+  render(<AuthError failure={{ status, message, requestId: 'test-id', retryAfterSeconds }} />);
+  const alert = screen.getByRole('alert');
+  expect(alert).toHaveTextContent(message);
+  expect(alert).not.toHaveTextContent(/Request ID|test-id/);
+  if (status === 429) expect(alert).toHaveTextContent('Try again in 45 seconds.');
+});
 
 it('supports native button activation and explicit submit inside a form', async () => {
   const user = userEvent.setup();

@@ -13,19 +13,19 @@ const confirm = (schema, field) => schema.refine((values) => values[field] === v
 });
 
 export const signupSchema = confirm(z.object({
-  fullName, email, password: password(15), confirmPassword: z.string(),
+  fullName, email, password: password(8), confirmPassword: z.string(),
 }), 'password');
 export const loginSchema = z.object({ email, password: password(1) });
 export const emailSchema = z.object({ email });
 export const verifyEmailSchema = z.object({ otp });
 export const verifyResetSchema = z.object({ email, otp });
 export const resetSchema = confirm(z.object({
-  newPassword: password(15), confirmPassword: z.string(),
+  newPassword: password(8), confirmPassword: z.string(),
 }), 'newPassword');
 
 export const profileSchema = z.object({ fullName });
 export const changePasswordSchema = confirm(z.object({
-  currentPassword: password(1), newPassword: password(15), confirmPassword: z.string(),
+  currentPassword: password(1), newPassword: password(8), confirmPassword: z.string(),
 }), 'newPassword').refine((values) => values.newPassword !== values.currentPassword, {
   path: ['newPassword'], message: 'Choose a password different from your current password.',
 });

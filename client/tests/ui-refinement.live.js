@@ -76,8 +76,9 @@ async function assertOverviewInteractions(page, width) {
   const summary = page.locator('dl[aria-label="Monitoring summary"]');
   assert.equal(await summary.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length),
     width < 360 ? 1 : width >= 1280 ? 4 : 2);
-  const table = page.getByRole('table', { name: 'Monitor summaries' });
-  assert.equal(await table.evaluate((element) => getComputedStyle(element).display), width >= 1280 ? 'table' : 'block');
+  const overview = page.getByRole('region', { name: 'Monitor overview' });
+  await overview.getByRole('heading', { level: 3 }).first().waitFor();
+  assert.equal(await overview.getByRole('table').count(), 0);
   if (![375, 1440].includes(width)) return;
   const openMonitors = await page.getByRole('link', { name: 'Open Monitors' }).boundingBox();
   assert.ok(openMonitors.width >= 44 && openMonitors.height >= 44);
@@ -85,7 +86,7 @@ async function assertOverviewInteractions(page, width) {
   await disclosure.focus();
   assert.equal(await disclosure.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid');
   await page.keyboard.press('Enter');
-  await page.getByRole('table', { name: 'Response time buckets in UTC' }).getByText('0 ms', { exact: true }).waitFor();
+  await page.getByRole('table', { name: 'Response time buckets in local time' }).getByText('0 ms', { exact: true }).waitFor();
   await page.keyboard.press('Enter');
 
   const request = '**/api/v1/monitors/stats?*';
@@ -105,7 +106,7 @@ async function assertOverviewInteractions(page, width) {
     await continuation;
     await page.unroute(request);
   }
-  await table.waitFor();
+  await overview.waitFor();
 }
 
 try {

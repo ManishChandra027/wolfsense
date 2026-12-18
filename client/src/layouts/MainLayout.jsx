@@ -1,6 +1,5 @@
 import { useSelector } from 'react-redux';
 import { Link, Outlet } from 'react-router-dom';
-import ThemeSwitcher from '../components/common/ThemeSwitcher.jsx';
 import Brand from '../components/layout/Brand.jsx';
 import { dashboardPath } from '../config/navigation.js';
 import { selectAuthStatus, selectEmailVerified } from '../features/auth/authSelector.js';
@@ -18,7 +17,6 @@ export default function MainLayout() {
         <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-x-5 gap-y-1 px-4 py-2 sm:px-6">
           <Brand />
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-            <ThemeSwitcher compact />
             {status === 'authenticated' && (
               <nav aria-label="Account">
                 <Link to={verified ? dashboardPath : '/verify-email'} className={primaryLink}>

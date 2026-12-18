@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { monitorFailureLabels } from '../lib/monitorDisplay.js';
 
 export const dashboardRanges = {
-  '24h': { label: 'Last 24 hours', interval: '1h', maxBuckets: 25 },
-  '7d': { label: 'Last 7 days', interval: '1d', maxBuckets: 8 },
-  '30d': { label: 'Last 30 days', interval: '1d', maxBuckets: 31 },
+  '1h': { label: 'Last hour', interval: '1m', maxBuckets: 61 },
+  '24h': { label: 'Last 24 hours', interval: '15m', maxBuckets: 97 },
+  '7d': { label: 'Last 7 days', interval: '1h', maxBuckets: 169 },
+  '30d': { label: 'Last 30 days', interval: '6h', maxBuckets: 121 },
 };
 
 const count = z.int().nonnegative();
@@ -58,8 +59,8 @@ const windowFields = {
   range: z.enum(Object.keys(dashboardRanges)),
   from: timestamp,
   to: timestamp,
-  bucketInterval: z.enum(['1h', '1d']),
-  series: z.array(z.object({ bucketStart: timestamp, ...bucketFields }).refine(hasConsistentMetrics)).max(31),
+  bucketInterval: z.enum(Object.values(dashboardRanges).map(({ interval }) => interval)),
+  series: z.array(z.object({ bucketStart: timestamp, ...bucketFields }).refine(hasConsistentMetrics)).max(Math.max(...Object.values(dashboardRanges).map(({ maxBuckets }) => maxBuckets))),
 };
 
 function hasConsistentWindow({ range, from, to, bucketInterval, series }) {
@@ -77,6 +78,10 @@ const dashboardStats = z.object({
   }).refine(hasConsistentMetrics),
   monitors: z.array(z.object({
     ...monitorFields,
+    endpoint: z.string().min(1),
+    recentChecks: z.array(z.object({
+      ...checkObservationFields, checkedAt: timestamp, source: z.enum(['MANUAL', 'SCHEDULED']),
+    }).refine(isCheckObservation)).max(8),
     latestOutcome: outcome.nullable(), latestCheckAt: timestamp.nullable(),
     ...measurements,
   }).refine(({ latestOutcome, latestCheckAt }) => (latestOutcome === null) === (latestCheckAt === null))).max(20),

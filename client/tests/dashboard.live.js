@@ -94,8 +94,8 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.getByText('View response time data', { exact: true }).focus();
       await page.keyboard.press('Enter');
-      await page.getByRole('table', { name: 'Response time buckets in UTC' }).getByText('0 ms', { exact: true }).first().waitFor();
-      await page.getByText('View response time data', { exact: true }).click();
+      await page.getByRole('table', { name: 'Response time buckets in local time' }).getByText('0 ms', { exact: true }).first().waitFor();
+      await page.getByText('View response time chart', { exact: true }).click();
       await page.getByLabel('Time range').selectOption('7d');
       await latency.getByText('40 ms', { exact: true }).waitFor();
       await page.getByLabel('Time range').selectOption('30d');

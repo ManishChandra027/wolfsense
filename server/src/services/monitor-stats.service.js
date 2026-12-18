@@ -44,7 +44,7 @@ export async function getDashboardStats(userId, range) {
     totalMonitors: monitors.length, activeMonitors: 0, pausedMonitors: 0,
     upMonitors: 0, downMonitors: 0, unknownMonitors: 0, pendingMonitors: 0,
   };
-  const monitorSummaries = monitors.map(({ id, name, isActive, latestOutcome, latestCheckAt, metrics: row }) => {
+  const monitorSummaries = monitors.map(({ id, name, endpoint, recentChecks, isActive, latestOutcome, latestCheckAt, metrics: row }) => {
     if (isActive) {
       counts.activeMonitors += 1;
       const status = latestOutcome === null ? 'pending' : latestOutcome.toLowerCase();
@@ -53,7 +53,7 @@ export async function getDashboardStats(userId, range) {
       counts.pausedMonitors += 1;
     }
     const { uptimePercentage, averageResponseTimeMs, totalChecks } = metrics(row);
-    return { id, name, isActive, latestOutcome, latestCheckAt, uptimePercentage, averageResponseTimeMs, totalChecks };
+    return { id, name, endpoint, recentChecks, isActive, latestOutcome, latestCheckAt, uptimePercentage, averageResponseTimeMs, totalChecks };
   });
   return { ...window, summary: { ...counts, ...summary }, monitors: monitorSummaries };
 }

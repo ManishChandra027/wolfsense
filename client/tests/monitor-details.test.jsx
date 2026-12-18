@@ -61,7 +61,7 @@ function fixture(range = '24h', outcome = latest, monitor = saved) {
     uptimePercentage: outcome === 'UP' ? 100 : outcome === 'DOWN' ? 0 : null,
     averageResponseTimeMs: latestResponseTimeMs, responseSampleCount: Number(latestStatusCode !== null) };
   return {
-    range, bucketInterval: range === '24h' ? '1h' : '1d', from: '2026-12-05T12:30:00.000Z', to: now,
+    range, bucketInterval: { '1h': '1m', '24h': '15m', '7d': '1h', '30d': '6h' }[range], from: '2026-12-05T12:30:00.000Z', to: now,
     monitor: { id: monitor.id, name: monitor.name, isActive: monitor.isActive, targetRevision: monitor.targetRevision,
       latestOutcome: checked ? outcome : null, latestCheckAt: checked ? now : null,
       latestStatusCode, latestResponseTimeMs, latestFailureCode },
@@ -145,6 +145,23 @@ it('requests account-scoped GET statistics and rejects a different monitor, rang
   await expect(getMonitorStats(owner.id, 'invalid', '24h')).rejects.toThrow('This monitor link is invalid.');
 });
 
+it('refreshes scheduled results and history without triggering a manual check', async () => {
+  vi.useFakeTimers();
+  try {
+    latest = 'Pending';
+    await act(async () => open());
+    expect(screen.getByText('0 manual · 0 scheduled')).toBeVisible();
+    latest = 'UP';
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.getByText('0 manual · 1 scheduled')).toBeVisible();
+    expect(statistics()).toHaveLength(2);
+    expect(historyRequests()).toHaveLength(2);
+    expect(calls.every(({ method }) => method === 'get')).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it.each(['UP', 'DOWN', 'UNKNOWN', 'Pending'])('shows a paused monitor with %s as its independent observation', async (outcome) => {
   saved.isActive = false;
   latest = outcome;
@@ -153,9 +170,9 @@ it.each(['UP', 'DOWN', 'UNKNOWN', 'Pending'])('shows a paused monitor with %s as
   expect(screen.getByText('Paused', { exact: true })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Check Now' })).not.toBeInTheDocument();
   if (outcome === 'UP') {
-    expect(screen.getAllByText('0 ms')).toHaveLength(2);
+    expect(screen.getAllByText('0 ms', { selector: 'dd' })).toHaveLength(2);
     fireEvent.click(await screen.findByText('View response time data', {}, { timeout: 5000 }));
-    expect(within(screen.getByRole('table', { name: 'Response time buckets in UTC' })).getByText('—')).toBeVisible();
+    expect(within(screen.getByRole('table', { name: 'Response time buckets in local time' })).queryByText('—')).toBeNull();
   }
   if (outcome === 'DOWN') expect(screen.getByText('The target returned an unsuccessful HTTP status.')).toBeVisible();
   if (outcome === 'UNKNOWN') {
@@ -265,7 +282,7 @@ it('renders history sources, seconds, previous targets, unavailable metrics and 
     expect(rows.getByText(label, { exact: true })).toBeVisible();
   }
   expect(rows.getAllByText('—')).toHaveLength(3);
-  expect(rows.getAllByText(/:42.*UTC/)).toHaveLength(2);
+  expect(rows.getAllByText(/:42/, { selector: 'time' })).toHaveLength(2);
 });
 
 it('keeps opaque Previous and Next cursors, resets on filters, and auto-recovers stale revisions', async () => {

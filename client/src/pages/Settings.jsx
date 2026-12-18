@@ -59,7 +59,7 @@ function Security({ userId }) {
     <Card compact className="grid min-w-0 gap-4" role="region" aria-labelledby="security-heading">
       <h2 id="security-heading" className="text-lg font-semibold">Security</h2>
       <p className="rounded-md bg-warning-surface p-3 text-sm text-warning-foreground">
-        <strong>Changing your password signs you out on all devices.</strong> Use 15 to 128 characters for your new password.
+        <strong>Changing your password signs you out on all devices.</strong> Use 8 to 128 characters for your new password.
       </p>
       <form noValidate onSubmit={form.submit} className="grid max-w-md gap-3">
         <AuthError failure={form.failure} />

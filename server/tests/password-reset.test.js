@@ -130,6 +130,7 @@ it('normalizes email and sends only after the digest is committed, with the same
   expect([userId, email, stored, createdAt, expiresAt]).toEqual([
     user.id, user.email, digest(issued, 'password_reset', user.id, id), now, new Date(now.getTime() + 600_000),
   ]);
+  expect(mail.from).toEqual({ name: 'WolfSense', address: 'mail@example.test' });
   expect(mail.to.address).toBe(user.email);
   expect(txQuery.mock.calls.indexOf(txCall('SET invalidated_at'))).toBeLessThan(txQuery.mock.calls.indexOf(insert));
   expect(txQuery.mock.lastCall).toEqual(['COMMIT']);
@@ -199,14 +200,14 @@ it.each([
   ['verify-reset-otp', { email: user.email, otp: 48719 }],
   ['verify-reset-otp', { email: user.email, otp: '04871' }],
   ['verify-reset-otp', { email: user.email, otp, resetToken: reset.token }],
-  ['reset-password', { newPassword: 'too short' }],
+  ['reset-password', { newPassword: 'short7!' }],
   ['reset-password', { newPassword, confirmPassword: newPassword }],
 ])('validates %s fields and CSRF before recovery processing', async (action, body) => {
   expectError(await post(action, false).send(body).expect(403), 'CSRF_HEADER_REQUIRED');
   const response = await post(action).send(body).expect(400);
   expectError(response, 'VALIDATION_ERROR');
   expect(poolQuery).not.toHaveBeenCalled();
-  expect(response.text + logs.join('')).not.toMatch(/048719|too short|new passphrase|bad-email/);
+  expect(response.text + logs.join('')).not.toMatch(/048719|short7!|new passphrase|bad-email/);
 });
 
 it('exchanges a leading-zero OTP for a digest-only, narrowly scoped cookie after commit', async () => {
@@ -304,6 +305,7 @@ it.each([true, false])('commits password update and revocation before notificati
   expect(txQuery.mock.lastCall).toEqual(['COMMIT']);
   expect(release.mock.invocationCallOrder[0]).toBeLessThan(sendMail.mock.invocationCallOrder[0]);
   const [mail] = sendMail.mock.calls[0];
+  expect(mail.from).toEqual({ name: 'WolfSense', address: 'mail@example.test' });
   expect(mail.to.address).toBe(user.email);
   expect(mail.subject).toContain('password changed');
   expect(mail.text + mail.html).not.toContain(newPassword);

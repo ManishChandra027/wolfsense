@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { emailVerificationPolicy, passwordResetPolicy } from '../config/auth.js';
 import { validateBody } from '../middleware/validate-body.middleware.js';
 
-const minPasswordLength = 15;
+const minPasswordLength = 8;
 const maxPasswordLength = 128;
 const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const emailMessage = 'Provide a valid email address of at most 254 characters';

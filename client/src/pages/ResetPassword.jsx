@@ -5,6 +5,7 @@ import { AuthError, AuthFormShell, AuthLink } from '../components/auth/AuthFormS
 import Button from '../components/common/Button.jsx';
 import { submitPasswordReset } from '../features/auth/sessionCoordinator.js';
 import { useAuthForm } from '../hooks/useAuthForm.js';
+import { formatLocalTime } from '../lib/dateTime.js';
 import { resetSchema } from '../validations/auth.validation.js';
 
 export default function ResetPassword() {
@@ -17,10 +18,10 @@ export default function ResetPassword() {
   }, { newPassword: '', confirmPassword: '' });
 
   return (
-    <AuthFormShell title="Set a new password" description="Use at least 15 characters for your new password.">
+    <AuthFormShell title="Set a new password" description="Use at least 8 characters for your new password.">
       {Number.isFinite(state?.deadline) && (
         <p className="mb-4 text-xs text-muted-foreground">
-          The reset window ends around {new Date(state.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
+          The reset window ends around {formatLocalTime(state.deadline)}.
         </p>
       )}
       <form noValidate onSubmit={form.submit} className="grid gap-4">

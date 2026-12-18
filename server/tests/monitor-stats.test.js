@@ -71,11 +71,11 @@ it('uses the static route and the default window without requiring CSRF or trigg
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.headers['x-request-id']).toBeTruthy();
     expect(response.body.data).toMatchObject({
-      range: '24h', from, to, bucketInterval: '1h', monitors: [],
+      range: '24h', from, to, bucketInterval: '15m', monitors: [],
       summary: { ...emptyCounts, uptimePercentage: null, pendingMonitors: 0, totalMonitors: 0 },
       series: [{ bucketStart, totalChecks: 0, uptimePercentage: null, averageResponseTimeMs: null, responseSampleCount: 0 }],
     });
-    expect(query).toHaveBeenLastCalledWith(monitorStatsSql, [owner, null, 24, 1, 30]);
+    expect(query).toHaveBeenLastCalledWith(monitorStatsSql, [owner, null, 24, 15, 30]);
     expect(checkMonitorTarget).not.toHaveBeenCalled();
     expect(lookup).not.toHaveBeenCalled();
   } finally {
@@ -83,13 +83,15 @@ it('uses the static route and the default window without requiring CSRF or trigg
   }
 });
 
-it.each([['24h', 24, 1], ['7d', 168, 24], ['30d', 720, 24]])('accepts %s on both routes', async (range, hours, bucket) => {
+it.each([
+  ['1h', 1, 1, '1m'], ['24h', 24, 15, '15m'], ['7d', 168, 60, '1h'], ['30d', 720, 360, '6h'],
+])('accepts %s on both routes', async (range, hours, bucket, interval) => {
   const item = monitor(null);
   result.monitors = [item];
   for (const [path, id] of [[statsPath, null], [monitorPath(item.id), item.id]]) {
     const response = await get(path + '?range=' + range).expect(200);
     expect(response.body.data.range).toBe(range);
-    expect(response.body.data.bucketInterval).toBe(bucket === 1 ? '1h' : '1d');
+    expect(response.body.data.bucketInterval).toBe(interval);
     expect(query).toHaveBeenLastCalledWith(monitorStatsSql, [owner, id, hours, bucket, 30]);
   }
 });

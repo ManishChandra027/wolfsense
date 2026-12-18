@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AxiosError } from 'axios';
 import { Provider } from 'react-redux';
@@ -26,7 +26,7 @@ const heading = (name) => screen.findByRole('heading', { name });
 
 function open(path, action = sessionEnded()) {
   store.dispatch(action);
-  render(<Provider store={store}><ThemeProvider><MemoryRouter initialEntries={[path]}><App /></MemoryRouter></ThemeProvider></Provider>);
+  return render(<Provider store={store}><ThemeProvider><MemoryRouter initialEntries={[path]}><App /></MemoryRouter></ThemeProvider></Provider>);
 }
 
 beforeAll(async () => {
@@ -181,6 +181,7 @@ it('shows the generic recovery response and exchanges a reset code without stori
   await user.click(screen.getByRole('button', { name: 'Request reset code' }));
   await heading('Verify reset code');
   expect(screen.getByRole('status')).toHaveTextContent(recoveryMessage);
+  expect(await screen.findByRole('button', { name: /Resend in \d+s/ })).toBeDisabled();
   expect(screen.getByRole('textbox', { name: 'Email address' })).toHaveValue(verified.email);
   const code = screen.getByRole('textbox', { name: 'Reset code' });
   await user.type(code, '04871');
@@ -194,8 +195,54 @@ it('shows the generic recovery response and exchanges a reset code without stori
     { url: '/auth/verify-reset-otp', payload: { email: verified.email, otp: '048719' } },
   ]);
   expect(JSON.stringify(store.getState())).not.toContain('048719');
-  expect(localStorage.length).toBe(0);
+  expect(localStorage.length).toBe(1);
+  expect(localStorage.key(0)).toMatch(/^wolfsense-otp-[A-Za-z0-9+/]{43}=$/);
+  expect(Number(localStorage.getItem(localStorage.key(0)))).toBeGreaterThan(Date.now());
   expect(sessionStorage.length).toBe(0);
+});
+
+it('restores verification cooldown after remount and reacts to another tab', async () => {
+  handlers['/auth/send-verification-otp'] = () => success({ expiresIn: 600, resendAfter: 48 });
+  const first = open('/verify-email', sessionAuthenticated(unverified));
+  const send = await screen.findByRole('button', { name: 'Send verification code' });
+  await waitFor(() => expect(send).toBeEnabled());
+  await user.click(send);
+  expect(await screen.findByRole('button', { name: 'Resend in 48s' })).toBeDisabled();
+  first.unmount();
+  open('/verify-email', sessionAuthenticated(unverified));
+  expect(await screen.findByRole('button', { name: /Resend in 4\ds/ })).toBeDisabled();
+  const key = localStorage.key(0);
+  localStorage.setItem(key, String(Date.now() + 17000));
+  act(() => window.dispatchEvent(new StorageEvent('storage', { key })));
+  expect(screen.getByRole('button', { name: 'Resend in 17s' })).toBeDisabled();
+});
+
+it('blocks duplicate recovery sends, keeps the countdown across reload and unlocks automatically', async () => {
+  const pending = Promise.withResolvers();
+  handlers['/auth/forgot-password'] = () => pending.promise;
+  const page = { pathname: '/verify-reset-otp', state: { email: verified.email } };
+  const first = open(page);
+  const button = await screen.findByRole('button', { name: 'Resend code' });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(button).toBeDisabled();
+  await waitFor(() => expect(calls).toHaveLength(1));
+  pending.resolve(success(undefined, recoveryMessage));
+  expect(await screen.findByRole('button', { name: 'Resend in 60s' })).toBeDisabled();
+  first.unmount();
+  open(page);
+  expect(await screen.findByRole('button', { name: /Resend in \d+s/ })).toBeDisabled();
+  const key = localStorage.key(0);
+  localStorage.setItem(key, String(Date.now() + 250));
+  act(() => window.dispatchEvent(new StorageEvent('storage', { key })));
+  expect(await screen.findByRole('button', { name: 'Resend code' })).toBeEnabled();
+  handlers['/auth/forgot-password'] = () => success(undefined, recoveryMessage);
+  await user.click(screen.getByRole('button', { name: 'Resend code' }));
+  expect(await screen.findByRole('button', { name: 'Resend in 60s' })).toBeDisabled();
+  expect(calls).toHaveLength(2);
+  fireEvent.change(screen.getByLabelText(/Email address/), { target: { value: 'other@example.test' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Resend code' })).toBeEnabled());
 });
 
 it.each([true, false])('submits reset directly and handles the backend result, success=%s', async (valid) => {

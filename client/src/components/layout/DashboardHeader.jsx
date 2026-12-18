@@ -5,7 +5,6 @@ import { getDashboardPageTitle, settingsPath } from '../../config/navigation.js'
 import { selectAuthUser } from '../../features/auth/authSelector.js';
 import SignOutButton from '../auth/SignOutButton.jsx';
 import Button from '../common/Button.jsx';
-import ThemeSwitcher from '../common/ThemeSwitcher.jsx';
 
 function closeAccountMenu(details) {
   details.open = false;
@@ -23,7 +22,6 @@ export default function DashboardHeader({ pathname, menuButtonRef, drawerId, onO
           aria-label="Open navigation" aria-haspopup="dialog" aria-controls={drawerId} onClick={onOpenNavigation} />
         <p className="truncate font-semibold" title={title}>{title}</p>
       </div>
-      <ThemeSwitcher compact />
       <details key={pathname} className="group relative shrink-0" onKeyDown={(event) => {
         if (event.key === 'Escape' && event.currentTarget.open) {
           event.preventDefault();

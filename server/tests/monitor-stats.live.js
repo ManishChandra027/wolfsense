@@ -71,15 +71,15 @@ async function observation(monitorId, { id = randomUUID(), revision = 1, age = '
   [id, monitorId, revision, source, outcome, status, responseTime, failure, age]);
 }
 
-function assertSeries(data, { hours, day }) {
+function assertSeries(data, { hours, minutes }) {
   const start = Date.parse(data.from);
   const end = Date.parse(data.to);
-  const step = (day ? 24 : 1) * 3_600_000;
+  const step = minutes * 60_000;
   assert.equal(end - start, hours * 3_600_000);
   const bucketTimes = data.series.map(({ bucketStart }) => Date.parse(bucketStart));
   assert.equal(bucketTimes[0], Math.floor(start / step) * step);
   assert.ok(bucketTimes.at(-1) < end && bucketTimes.at(-1) + step >= end);
-  assert.ok(bucketTimes.length <= hours / (day ? 24 : 1) + 1);
+  assert.ok(bucketTimes.length <= hours * 60 / minutes + 1);
   assert.ok(bucketTimes.every((entry, index) => entry === bucketTimes[0] + index * step));
   for (const key of metricKeys) assert.equal(sum(data.series, key), data.summary[key]);
 }
@@ -90,7 +90,7 @@ async function profile(owner, id) {
   const aggregates = new Set();
   let sharedHits = 0;
   for (let i = 0; i < 3; i += 1) {
-    const [reported] = await rows('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + monitorStatsSql, [owner.id, id, 720, 24, 30]);
+    const [reported] = await rows('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + monitorStatsSql, [owner.id, id, 720, 360, 30]);
     const [{ Plan, 'Execution Time': ms }] = reported['QUERY PLAN'];
     executions.push(ms);
     sharedHits = Plan['Shared Hit Blocks'];
@@ -128,7 +128,7 @@ try {
   const owner = await account('owner');
   const other = await account('other');
   const empty = await get(owner);
-  assertSeries(empty, { hours: 24, day: false });
+  assertSeries(empty, { hours: 24, minutes: 15 });
   assert.deepEqual(empty.monitors, []);
   assert.equal(empty.summary.totalMonitors, 0);
   const up = await seed(owner, 'Mostly healthy');
@@ -162,10 +162,13 @@ try {
     totalChecks: 8, upChecks: 4, downChecks: 2, unknownChecks: 2, manualChecks: 4, scheduledChecks: 4,
     uptimePercentage: 66.67, averageResponseTimeMs: 50, responseSampleCount: 5,
   });
-  assertSeries(dashboard, { hours: 24, day: false });
+  assertSeries(dashboard, { hours: 24, minutes: 15 });
   assert.ok(dashboard.series.some((bucket) => bucket.totalChecks === 0 && bucket.uptimePercentage === null));
   assert.ok(dashboard.monitors.some((monitor) => monitor.id === historic && monitor.latestOutcome === 'UP' && monitor.totalChecks === 0));
   assert.ok(dashboard.monitors.some((monitor) => monitor.id === expired && monitor.latestOutcome === null));
+  assert.deepEqual(dashboard.monitors.find((m) => m.id === expired).recentChecks, []);
+  assert.deepEqual(dashboard.monitors.find((m) => m.id === down).recentChecks.map((c) => c.outcome), ['UNKNOWN', 'DOWN']);
+  assert.ok(dashboard.monitors.every((m) => m.endpoint === '8.8.8.8/health' && m.recentChecks.length <= 8));
   assert.ok(dashboard.monitors.every((monitor) => monitor.id !== foreign));
   assert.equal((await get(other)).summary.averageResponseTimeMs, 999);
   assert.equal((await api('get', owner, '/' + foreign + '/stats').expect(404)).body.code, 'MONITOR_NOT_FOUND');
@@ -188,8 +191,9 @@ try {
   const noData = await get(owner, pending);
   assert.deepEqual(noData.summary, { ...emptyMetrics, scheduledChecks: 0, manualChecks: 0 });
   assert.equal(noData.monitor.latestCheckAt, null);
-  assertSeries(await get(owner, undefined, '7d'), { hours: 168, day: true });
-  assertSeries(await get(owner, undefined, '30d'), { hours: 720, day: true });
+  assertSeries(await get(owner, undefined, '1h'), { hours: 1, minutes: 1 });
+  assertSeries(await get(owner, undefined, '7d'), { hours: 168, minutes: 60 });
+  assertSeries(await get(owner, undefined, '30d'), { hours: 720, minutes: 360 });
 
   stage = 'exact half-open database time boundaries in a non-UTC session';
   const boundary = await db.connect();
@@ -200,12 +204,12 @@ try {
     for (const [age, latency] of [['24 hours 0.000001 seconds', 701], ['24 hours', 0], ['0.000001 seconds', 40], ['0 seconds', 901]]) {
       await observation(boundaryMonitor, { client: boundary, age, responseTime: latency });
     }
-    const [window] = await rows(monitorStatsSql, [owner.id, boundaryMonitor, 24, 1, 30], boundary);
+    const [window] = await rows(monitorStatsSql, [owner.id, boundaryMonitor, 24, 15, 30], boundary);
     assert.equal(window.summary.totalChecks, 2);
     assert.equal(window.summary.averageResponseTimeMs, 20);
     assert.equal(window.monitors[0].latestResponseTimeMs, 40);
     assert.equal(window.series.reduce((count, bucket) => count + (bucket.metrics?.totalChecks ?? 0), 0), 2);
-    assert.ok(window.series.every(({ bucketStart }) => /:00:00\.000000Z$/.test(bucketStart)));
+    assert.ok(window.series.every(({ bucketStart }) => /:(00|15|30|45):00\.000000Z$/.test(bucketStart)));
     assert.equal(Date.parse(window.to) - Date.parse(window.from), 24 * 3_600_000);
   } finally {
     try { await boundary.query('ROLLBACK'); } finally { boundary.release(); }
@@ -220,14 +224,14 @@ try {
     const before = await get(owner, up);
     assert.equal(before.summary.upChecks, 4);
     assert.equal(before.monitor.latestOutcome, 'UP');
-    assertSeries(before, { hours: 24, day: false });
+    assertSeries(before, { hours: 24, minutes: 15 });
     await edit.query('COMMIT');
   } finally { edit.release(); }
   const after = await get(owner, up);
   assert.equal(after.summary.totalChecks, 1);
   assert.equal(after.summary.uptimePercentage, 0);
   assert.equal(after.monitor.latestOutcome, 'DOWN');
-  assertSeries(after, { hours: 24, day: false });
+  assertSeries(after, { hours: 24, minutes: 15 });
   await api('patch', owner, '/' + up).set('X-CSRF-Protection', '1').send({ targetUrl: target }).expect(200);
   const returned = await get(owner, up);
   assert.equal(returned.summary.totalChecks, 0);
@@ -253,7 +257,7 @@ try {
   const monitorPlan = await profile(profileOwner, profileIds[0]);
   const profiled = await get(profileOwner, undefined, '30d');
   assert.equal(profiled.summary.totalChecks, perMonitor * 20);
-  assertSeries(profiled, { hours: 720, day: true });
+  assertSeries(profiled, { hours: 720, minutes: 360 });
   console.log(JSON.stringify({ ownerMonitors: 20, ownerChecks: perMonitor * 20, profiledMonitorChecks: perMonitor,
     otherBulkChecks: perMonitor * 2, range: '30d', accountPlan, monitorPlan }));
   console.log('Live statistics passed ownership, weighted metrics, UTC boundaries, revision changes, pause/delete behavior and consistent concurrent reads.');
