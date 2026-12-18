@@ -38,7 +38,7 @@ All listed foreign keys cascade on parent deletion. Deleting a user removes thei
 
 `OPEN` requires null `ended_at` and `end_reason`. Closed incidents require an end at or after the start and a matching reason. `RESOLVED` requires `RECOVERED`. `CANCELLED` requires `MONITOR_PAUSED` or `TARGET_CHANGED`. All times are finite. Writers maintain `updated_at` at or after `created_at`. Duration is calculated from timestamps.
 
-`incidents_open_monitor_idx` uniquely indexes open rows by monitor across revisions. `incidents_history_idx` orders each monitor's history by start time and UUID descending. Incidents retain the revision number without referencing raw checks, so check expiration preserves history. [Detection rules](architecture.md#planned-detection-rules) are planned. Rolling back this migration drops all incidents.
+`incidents_open_monitor_idx` uniquely indexes open rows by monitor across revisions. `incidents_history_idx` orders each monitor's history by start time and UUID descending. Incidents retain the revision number without referencing raw checks, so check expiration preserves history. [Detection](architecture.md#incident-detection-rules) runs in the scheduled observation transaction. Rolling back this migration drops all incidents.
 
 ## Apply and inspect migrations
 

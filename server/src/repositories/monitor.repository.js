@@ -89,7 +89,7 @@ export async function ownerMonitorExists(userId, monitorId) {
   return rowCount > 0;
 }
 
-export async function updateOwnerMonitor(userId, monitorId, input) {
+export async function updateOwnerMonitor(userId, monitorId, input, client = getPool()) {
   const values = [monitorId, userId];
   const assignments = [];
   const next = { isActive: 'is_active', targetUrl: 'target_url', intervalSeconds: 'interval_seconds' };
@@ -111,7 +111,7 @@ export async function updateOwnerMonitor(userId, monitorId, input) {
       ELSE next_check_at END`);
   }
   assignments.push('updated_at = clock_timestamp()');
-  const { rows: [monitor] } = await getPool().query(
+  const { rows: [monitor] } = await client.query(
     `UPDATE public.monitors SET ${assignments.join(', ')}
      WHERE id = $1 AND user_id = $2 RETURNING ${publicMonitorColumns}`,
     values,

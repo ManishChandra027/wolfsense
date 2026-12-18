@@ -6,6 +6,7 @@ import { findOwnerMonitorCheckSnapshot } from '../repositories/monitor.repositor
 import { ApiError } from '../utils/ApiError.js';
 import { encodeHistoryCursor } from '../utils/monitorHistoryCursor.js';
 import { monitorRetentionReady } from './monitor-retention.service.js';
+import { evaluateIncident } from './incident.service.js';
 
 export async function listMonitorChecks(userId, monitorId, options) {
   const { range, limit, revision, cursor } = options;
@@ -77,7 +78,9 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId) {
       const check = await insertMonitorCheck(client, {
         id: attemptId, monitorId: id, targetRevision, source, result: observation.data,
       });
-      return check ? { status: 'stored', check } : discarded('DUPLICATE_ATTEMPT');
+      if (!check) return discarded('DUPLICATE_ATTEMPT');
+      if (source === 'SCHEDULED') await evaluateIncident(client, check);
+      return { status: 'stored', check };
     });
   } catch {
     throw new ApiError(500, 'The monitor check could not be stored.', 'MONITOR_CHECK_PERSISTENCE_FAILED');

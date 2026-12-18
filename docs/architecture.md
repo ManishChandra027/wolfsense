@@ -95,7 +95,7 @@ PostgreSQL formats the boundary timestamp in UTC with six fractional digits. Thi
 
 PATCH and DELETE use parameterized SQL scoped to the monitor UUID and the authenticated owner. PATCH constructs assignments from a fixed field-to-column map and sets `updated_at` in PostgreSQL. Concurrent writes to different fields preserve both changes. For the same field, the last successful write wins. A missing row returns the same 404 as an inaccessible row. [PostgreSQL read committed isolation](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED)
 
-A URL change checks ownership before admission and repeats the scope in the final UPDATE. DNS runs outside a transaction and without a row lock. A failed check leaves the saved configuration intact. If deletion wins during admission, the final UPDATE affects zero rows and returns 404. Pause and resume set an explicit desired state. DELETE removes the row permanently and frees quota capacity once committed.
+A URL change checks ownership before admission and repeats the scope when locking and updating the monitor. DNS runs outside a transaction and without a row lock. A failed check leaves the saved configuration intact. If deletion wins during admission, the locked lookup returns no row and the API returns 404. Pause and resume set an explicit desired state. DELETE removes the row permanently and frees quota capacity once committed.
 
 The scheduler excludes paused monitors. Resuming makes the monitor immediately eligible. Check-result persistence rejects late results for missing or changed targets. Permanent monitor deletion cascades to its check history. [Monitor API](api.md#monitoring)
 
@@ -187,15 +187,19 @@ The server starts scheduling after listening only when both safety flags are exp
 
 ## Incident storage
 
-The [incident table](database.md#incident-history) stores lifecycle records. V1 checks, scheduling and monitor edits do not write incidents. No incident API or notifications are active.
+An observation records one check result. An [incident](database.md#incident-history) tracks a confirmed outage across checks and survives observation expiry. Incidents are internal. There is no incident API or notification delivery.
 
-### Planned detection rules
+### Incident detection rules
 
-- Consider only scheduled observations for the active monitor's current target revision. Ignore manual checks entirely.
-- Open an incident after two consecutive DOWN results. Further DOWN results leave it open. Keep the threshold in the monitoring policy when implementing detection.
-- UP resets the streak and resolves any open incident as `RECOVERED`. UNKNOWN breaks a pending streak and leaves an open incident unchanged.
-- A pause or target change clears the streak and cancels an open incident with `MONITOR_PAUSED` or `TARGET_CHANGED`, respectively. Neither counts as recovery.
-- Monitor deletion already cascades to incidents.
+- Only newly inserted scheduled checks for the active monitor's current target revision can trigger transitions. Manual, skipped, discarded and duplicate attempts have no effect.
+- Two consecutive DOWN observations open one incident at the first failure's `checked_at`. The threshold is `monitorPolicy.incidents.consecutiveDown`. Further DOWN results leave the incident open.
+- UP breaks a streak and resolves an open incident as `RECOVERED` at the recovery check's timestamp. UNKNOWN breaks a pending streak and leaves an open incident unchanged.
+- A changed canonical URL cancels an open incident as `TARGET_CHANGED` and starts a new revision. Otherwise a pause cancels it as `MONITOR_PAUSED`. Cancellation uses database time, bounded below by the start and latest scheduled observation to account for clock skew. A new streak must start after closure. Deletion cascades to incidents.
+- Resume alone does nothing to incident state. A single unconfirmed DOWN can carry across pause and resume if retained on the same revision. Renaming, interval edits and equivalent URLs preserve state.
+
+After network work finishes, check persistence locks the monitor and inserts the observation. The incident service uses the same transaction client. Pause and URL edits acquire the same owner-scoped lock before comparing configuration and cancelling. Each operation commits or rolls back as a unit.
+
+Detection reads recent retained scheduled results in timestamp order using the revision history index. It reads one extra result to detect ties. Only the newest result can trigger a transition. Ambiguous timestamps in a qualifying streak defer opening, and a tied recovery cannot resolve an incident. Late results remain in history without replaying transitions. Accurate clocks matter. Restart preserves retained streaks without a startup scan, and expired checks cannot contribute.
 
 ## Monitoring statistics
 

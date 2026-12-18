@@ -2,11 +2,12 @@ import { monitorPolicy } from '../config/monitor.js';
 import { withTransaction } from '../db/transaction.js';
 import {
   countOwnerMonitors, deleteOwnerMonitor, findOwnerMonitor, insertMonitor, listOwnerMonitors,
-  lockMonitorOwner, ownerMonitorExists, updateOwnerMonitor,
+  findOwnerMonitorCheckSnapshot, lockMonitorOwner, ownerMonitorExists, updateOwnerMonitor,
 } from '../repositories/monitor.repository.js';
 import { ApiError } from '../utils/ApiError.js';
 import { decodeMonitorCursor, encodeMonitorCursor } from '../utils/monitorCursor.js';
 import { validateMonitorTarget } from '../utils/monitorUrl.js';
+import { cancelForMonitorUpdate } from './incident.service.js';
 
 export async function createMonitor(userId, { name, targetUrl, intervalSeconds }) {
   const canonicalUrl = await validateMonitorTarget(targetUrl);
@@ -51,6 +52,16 @@ export async function updateMonitor(userId, monitorId, input) {
   if (Object.hasOwn(input, 'targetUrl')) {
     if (!await ownerMonitorExists(userId, monitorId)) throw monitorNotFound();
     changes = { ...input, targetUrl: await validateMonitorTarget(input.targetUrl) };
+  }
+  if (changes.isActive === false || Object.hasOwn(changes, 'targetUrl')) {
+    return withTransaction(async (client) => {
+      const previous = await findOwnerMonitorCheckSnapshot(userId, monitorId, client);
+      if (!previous) throw monitorNotFound();
+      const monitor = await updateOwnerMonitor(userId, monitorId, changes, client);
+      if (!monitor) throw monitorNotFound();
+      await cancelForMonitorUpdate(client, previous, monitor);
+      return monitor;
+    });
   }
   const monitor = await updateOwnerMonitor(userId, monitorId, changes);
   if (!monitor) throw monitorNotFound();
