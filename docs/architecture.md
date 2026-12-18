@@ -185,6 +185,18 @@ Retention uses the database clock and an indexed CTE to select up to 1,000 oldes
 
 The server starts scheduling after listening only when both safety flags are explicitly enabled. Schema changes run through the separate migration CLI. Shutdown clears the scheduler timer, closes both execution paths to new work, cancels active network checks, and waits for polling and already-started persistence before ending the pool. The existing ten-second hard stop still bounds shutdown. Production activation also requires isolated egress, blocks for internal and metadata services and WolfSense-owned infrastructure, trusted DNS, and traffic controls. [Local configuration and live tests](setup.md)
 
+## Incident storage
+
+The [incident table](database.md#incident-history) stores lifecycle records. V1 checks, scheduling and monitor edits do not write incidents. No incident API or notifications are active.
+
+### Planned detection rules
+
+- Consider only scheduled observations for the active monitor's current target revision. Ignore manual checks entirely.
+- Open an incident after two consecutive DOWN results. Further DOWN results leave it open. Keep the threshold in the monitoring policy when implementing detection.
+- UP resets the streak and resolves any open incident as `RECOVERED`. UNKNOWN breaks a pending streak and leaves an open incident unchanged.
+- A pause or target change clears the streak and cancels an open incident with `MONITOR_PAUSED` or `TARGET_CHANGED`, respectively. Neither counts as recovery.
+- Monitor deletion already cascades to incidents.
+
 ## Monitoring statistics
 
 The dashboard and individual statistics routes use an independent process, socket-peer, and authenticated-account limiter. Each requires a verified session, takes ownership from that session, validates a fixed range, and uses the monitor namespace's private cache policy. The individual route shares the CRUD UUID validator and missing-monitor response.

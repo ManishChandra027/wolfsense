@@ -15,6 +15,7 @@ WolfSense uses one PostgreSQL database. Application queries use the `pg` pool an
 | `1796503620027_create-monitors.js` | Adds owner-scoped monitor configuration and its list index. |
 | `1796553879572_create-monitor-checks.js` | Adds target revisions, check history, and revision-aware indexes. |
 | `1796572606087_add-monitor-scheduling.js` | Adds persistent due times, the active schedule constraint, and due/expiration indexes. |
+| `1797638400000_create-incidents.js` | Adds incident history and enforces one open incident per monitor. |
 
 ## Tables and constraints
 
@@ -27,10 +28,17 @@ WolfSense uses one PostgreSQL database. Application queries use the `pg` pool an
 | `password_reset_challenges` | UUID `id`. `user_id` references users. | Separate OTP state, `otp_verified_at`, and a unique reset digest and expiry. Checks enforce valid combinations of verified, consumed, and invalidated state. Uses the same shape of outstanding-challenge and quota indexes as email verification. |
 | `monitors` | UUID `id`. `user_id` references users. | Name, HTTP(S) URL, allowed interval, active state, timestamps, and positive `target_revision`. Active rows have a finite `next_check_at`. Paused rows have no due time. |
 | `monitor_checks` | UUID `id` doubles as the attempt ID. `monitor_id` references monitors. | Positive target revision, manual or scheduled source, outcome, UTC timestamp, latency, duration, and safe failure code. Status and latency are nullable as a pair. Constraints tie a valid result and failure code to the outcome. |
+| `incidents` | UUID `id`. `monitor_id` references monitors. | Positive target revision, lifecycle state, start and optional end time, end reason and audit timestamps. |
 
-All listed foreign keys cascade on parent deletion. Deleting a user removes their sessions, session history, challenges, monitors, and check observations. Deleting a monitor removes its observations. The API provides monitor deletion and has no account deletion endpoint.
+All listed foreign keys cascade on parent deletion. Deleting a user removes their sessions, session history, challenges and monitors. Deleting a monitor removes its observations and incidents. The API provides monitor deletion and has no account deletion endpoint.
 
 `monitors_owner_created_id_idx` orders an owner's monitors by creation time and ID. `monitors_next_check_idx` covers active due rows. `monitor_checks_history_idx` and `monitor_checks_current_target_idx` serve all-target and one-revision history. `monitor_checks_expiration_idx` supports oldest-first cleanup. The URL can be reused, but a changed canonical target starts a new revision. Old check rows remain tied to the old revision.
+
+## Incident history
+
+`OPEN` requires null `ended_at` and `end_reason`. Closed incidents require an end at or after the start and a matching reason. `RESOLVED` requires `RECOVERED`. `CANCELLED` requires `MONITOR_PAUSED` or `TARGET_CHANGED`. All times are finite. Writers maintain `updated_at` at or after `created_at`. Duration is calculated from timestamps.
+
+`incidents_open_monitor_idx` uniquely indexes open rows by monitor across revisions. `incidents_history_idx` orders each monitor's history by start time and UUID descending. Incidents retain the revision number without referencing raw checks, so check expiration preserves history. [Detection rules](architecture.md#planned-detection-rules) are planned. Rolling back this migration drops all incidents.
 
 ## Apply and inspect migrations
 
