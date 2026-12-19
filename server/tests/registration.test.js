@@ -44,6 +44,11 @@ function expectError(response, code) {
 }
 
 describe('POST /api/v1/auth/register', () => {
+  it.each([8, 128])('accepts a password of %i Unicode code points', async (length) => {
+    await post().send({ ...credentials, password: '🐺'.repeat(length) }).expect(201);
+    expect(query).toHaveBeenCalledOnce();
+  });
+
   it('normalizes email and name, hashes the exact password, and returns only public fields', async () => {
     const response = await post()
       .send({ ...credentials, fullName: '  Example User  ', email: '  USER@Example.Test  ' }).expect(201);
@@ -90,7 +95,7 @@ describe('POST /api/v1/auth/register', () => {
     expectError(response, 'VALIDATION_ERROR');
     expect(response.body.details).toEqual([{ field, message: expect.any(String) }]);
     expect(query).not.toHaveBeenCalled();
-    for (const marker of ['invalid-email-marker', 'invalid-password-', 'too-short', 'private-key-marker', 'private-value-marker', credentials.password, credentials.email, credentials.fullName]) {
+    for (const marker of ['invalid-email-marker', 'invalid-password-', '1234567', 'private-key-marker', 'private-value-marker', credentials.password, credentials.email, credentials.fullName]) {
       expect(response.text + logs.join('')).not.toContain(marker);
     }
   });
