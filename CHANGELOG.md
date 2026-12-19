@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0
+
+Controlled local release for monitoring incidents and recovery.
+
+- Two consecutive failed scheduled checks open an incident. Recovery resolves it. Pausing or changing the target cancels it.
+- Verified owners can filter incident history and opt in to best-effort downtime and recovery emails.
+- Authenticated Socket.IO events refresh dashboard data through REST. Reconnection resynchronizes the view and minute polling covers disconnections.
+- Upgrade both packages with `npm ci`, then run `npm run migrate:up` in `server/` to apply the two migrations after V1. Existing accounts start with alerts off.
+
+Real-time updates require a single process. Production incident mail is disabled. Public monitoring requires separate egress controls. Production Nginx and WSS have not been verified.
+
 ## 1.0.0
 
 First feature-complete code release for controlled local use.
