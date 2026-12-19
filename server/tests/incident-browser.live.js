@@ -51,6 +51,28 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.name));
   page.setDefaultTimeout(15000);
+  await page.goto(origin + '/dashboard/alerts');
+  const toggle = page.getByRole('switch', { name: 'Email alerts' });
+  await toggle.waitFor();
+  assert.equal(await toggle.isChecked(), false);
+  await page.getByText('Email alerts', { exact: true }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText('Preference saved.').waitFor();
+  await page.reload();
+  await toggle.waitFor();
+  assert.equal(await toggle.isChecked(), true);
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      await page.locator('html[data-theme="' + colorScheme + '"]').waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (process.env.WOLFSENSE_SCREENSHOTS) {
+        await page.screenshot({ path: process.env.WOLFSENSE_SCREENSHOTS + '/alerts-' + width + '-' + colorScheme + '.png' });
+      }
+    }
+  }
+  console.log('Alerts save, reload and responsive themes passed.');
   await page.goto(origin + '/dashboard/incidents');
   const button = (name) => page.getByRole('button', { name, exact: true });
   const history = page.getByRole('list', { name: 'Incident history' });

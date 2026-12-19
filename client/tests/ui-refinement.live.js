@@ -232,11 +232,12 @@ try {
           assert.ok(await close.evaluate((element) => document.activeElement === element));
           const planned = drawer.getByLabel('Planned modules');
           assert.ok(await drawer.getByRole('link', { name: 'Incidents' }).isVisible());
-          const alerts = drawer.getByRole('link', { name: 'Alerts, planned' });
-          assert.equal(await alerts.isVisible(), false);
+          assert.ok(await drawer.getByRole('link', { name: 'Alerts' }).isVisible());
+          const statusPages = drawer.getByRole('link', { name: 'Status Pages, planned' });
+          assert.equal(await statusPages.isVisible(), false);
           await planned.focus();
           await page.keyboard.press('Enter');
-          await alerts.waitFor();
+          await statusPages.waitFor();
           await page.keyboard.press('Escape');
           await drawer.waitFor({ state: 'hidden' });
           assert.ok(await opener.evaluate((element) => document.activeElement === element));

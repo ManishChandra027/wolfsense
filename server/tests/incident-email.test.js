@@ -8,7 +8,7 @@ const sendMail = vi.hoisted(() => vi.fn());
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail }) } }));
 vi.mock('../src/config/logger.js', () => ({ logger: { warn: vi.fn() } }));
 vi.mock('../src/repositories/incident.repository.js', () => ({ findIncidentEmail: vi.fn() }));
-vi.mock('../src/config/env.js', () => ({ env: { NODE_ENV: 'test', INCIDENT_EMAIL_TEST_OWNER_ID: 'owner' } }));
+vi.mock('../src/config/env.js', () => ({ env: { NODE_ENV: 'test' } }));
 
 const open = { id: 'incident', status: 'OPEN' };
 const message = {

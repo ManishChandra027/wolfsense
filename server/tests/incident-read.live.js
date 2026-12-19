@@ -1,4 +1,5 @@
-// Run against an empty disposable database with all ten migrations applied.
+// Run against an empty disposable database with all eleven migrations applied.
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -46,12 +47,41 @@ async function get(owner, filters = {}, status = 200) {
 }
 
 try {
+  const preferences = '/api/v1/alerts/preferences';
+  const read = (cookie, status = 200) => request(app).get(preferences).set('Cookie', cookie)
+    .expect('Cache-Control', 'no-store').expect(status);
+  if (process.argv[2] === '--restart') {
+    assert.equal((await read(process.env.TEST_COOKIE)).body.data.emailEnabled, true);
+    await closeDatabasePool();
+    process.exit(0);
+  }
   const [identity] = await rows(`SELECT current_database() AS name, inet_server_port() AS port,
     (SELECT count(*)::int FROM pgmigrations) AS migrations, NOT EXISTS (SELECT 1 FROM users) AS empty`);
-  assert.deepEqual(identity, { name: database, port: Number(url.port), migrations: 10, empty: true });
+  assert.deepEqual(identity, { name: database, port: Number(url.port), migrations: 11, empty: true });
   const owner = await account('owner');
   const other = await account('other');
   const unverified = await account('pending', false);
+  const write = (body, user = owner) => request(app).patch(preferences).set('Cookie', user.cookie)
+    .set('X-CSRF-Protection', '1').send(body).expect('Cache-Control', 'no-store');
+  await request(app).get(preferences).expect(401);
+  await request(app).patch(preferences).set('X-CSRF-Protection', '1').send({ emailEnabled: true }).expect(401);
+  await read(unverified.cookie, 403);
+  await write({ emailEnabled: true }, unverified).expect(403);
+  await request(app).patch(preferences).set('Cookie', owner.cookie).send({ emailEnabled: true }).expect(403);
+  for (const body of [{}, { emailEnabled: 'true' }, { emailEnabled: true, userId: other.id },
+    { emailEnabled: true, email: 'other@example.test' }]) await write(body).expect(400);
+  await write({ emailEnabled: true }).set('X-WolfSense-Account', other.id).expect(409);
+  const off = { emailEnabled: false, deliveryConfigured: false };
+  assert.deepEqual((await read(owner.cookie)).body.data, off);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual((await write({ emailEnabled: true }).expect(200)).body.data, { ...off, emailEnabled: true });
+  }
+  execFileSync(process.execPath, [process.argv[1], '--restart'], {
+    env: { ...process.env, TEST_COOKIE: owner.cookie }, timeout: 15000,
+  });
+  assert.deepEqual((await read(other.cookie)).body.data, off);
+  assert.deepEqual((await write({ emailEnabled: false }).expect(200)).body.data, off);
+  console.log('Alert preferences passed authorization, validation, isolation and restart.');
   await request(app).get(path).expect(401).expect('Cache-Control', 'no-store');
   assert.equal((await get(unverified, {}, 403)).code, 'EMAIL_NOT_VERIFIED');
   const empty = { incidents: [], pagination: { limit: 20, hasMore: false, nextCursor: null } };

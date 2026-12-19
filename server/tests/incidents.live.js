@@ -76,6 +76,15 @@ try {
   assert.equal((await rows('SELECT id FROM incidents')).length, 2);
   await rows('DELETE FROM monitors WHERE id = $1', [id]);
   assert.deepEqual(await rows('SELECT id FROM incidents'), []);
+  const preference = () => rows('SELECT incident_email_alerts_enabled AS enabled FROM users');
+  migrate('up', 1);
+  assert.deepEqual(await preference(), [{ enabled: false }]);
+  await rows('UPDATE users SET incident_email_alerts_enabled = true');
+  migrate('down', 1);
+  await assert.rejects(preference, { code: '42703' });
+  migrate('up', 1);
+  assert.deepEqual(await preference(), [{ enabled: false }]);
+  console.log('Preference migration, rollback and reapplication passed.');
   console.log('Incident migration, constraints, rollback, reapplication, retention and cascade passed.');
 } finally {
   await db.end();

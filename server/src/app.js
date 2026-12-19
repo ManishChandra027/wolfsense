@@ -21,7 +21,7 @@ app.use(apiPrefix, (_request, response, next) => {
   });
   next();
 });
-app.use([`${apiPrefix}/auth`, `${apiPrefix}/monitors`, `${apiPrefix}/incidents`], (_request, response, next) => {
+app.use([`${apiPrefix}/auth`, `${apiPrefix}/monitors`, `${apiPrefix}/incidents`, `${apiPrefix}/alerts`], (_request, response, next) => {
   response.set('Cache-Control', 'no-store');
   next();
 });

@@ -1,6 +1,6 @@
 import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { dashboardPath, incidentsPath, legacyAnalyticsPath, monitorsPath, plannedModules, settingsPath } from '../config/navigation.js';
+import { alertsPath, dashboardPath, incidentsPath, legacyAnalyticsPath, monitorsPath, plannedModules, settingsPath } from '../config/navigation.js';
 import AuthLayout from '../layouts/AuthLayout.jsx';
 import DashboardLayout from '../layouts/DashboardLayout.jsx';
 import MainLayout from '../layouts/MainLayout.jsx';
@@ -18,6 +18,7 @@ const ResetPassword = lazy(() => import('../pages/ResetPassword.jsx'));
 const Dashboard = lazy(() => import('../pages/Dashboard.jsx'));
 const ComingSoon = lazy(() => import('../pages/ComingSoon.jsx'));
 const Monitors = lazy(() => import('../pages/Monitors.jsx'));
+const Alerts = lazy(() => import('../pages/Alerts.jsx'));
 const Incidents = lazy(() => import('../pages/Incidents.jsx'));
 const MonitorDetails = lazy(() => import('../pages/MonitorDetails.jsx'));
 const Settings = lazy(() => import('../pages/Settings.jsx'));
@@ -46,6 +47,7 @@ export default function AppRouter() {
         <Route path={dashboardPath} element={<DashboardLayout />}>
           <Route index element={<Dashboard />} />
           <Route path={monitorsPath} element={<Monitors />} />
+          <Route path={alertsPath} element={<Alerts />} />
           <Route path={incidentsPath} element={<Incidents />} />
           <Route path={`${monitorsPath}/:monitorId`} element={<MonitorDetails />} />
           <Route path={settingsPath} element={<Settings />} />

@@ -59,3 +59,7 @@ If the ledger table is absent, confirm the database and schema before running mi
 History and statistics use a rolling horizon of up to 30 days. With execution enabled, a cleanup process deletes up to 1,000 older rows per batch using the database clock. The scheduler handles cleanup in scheduled mode. Manual-only mode uses a maintenance timer. If cleanup fails, new execution and persistence pause until maintenance succeeds. Stored attempts can be checked until their rows are removed.
 
 Authentication tables have no automatic cleanup job. A future policy must keep consumed refresh digests for sessions that can still be used, and keep challenge issue and failure history long enough to enforce the quota windows. A usable OTP or reset credential must survive any cleanup run.
+
+## Account alert preference
+
+Migration 1797724800000 adds `users.incident_email_alerts_enabled BOOLEAN NOT NULL DEFAULT FALSE`. Existing and new accounts start opted out. The value persists across sessions and restarts. Rolling back drops the column and loses saved choices. Reapplying opts everyone out again.

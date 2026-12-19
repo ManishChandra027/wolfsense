@@ -2,8 +2,8 @@
 
 All paths below are relative to `/api/v1`. Browser clients use the same origin as the API. [Local setup](../README.md#getting-started)
 
-- Keep the cookies returned by login and send them on requests that need a session. Auth, monitor and incident responses use `Cache-Control: no-store`.
-- Every auth or monitor write requires `X-CSRF-Protection: 1`. If an `Origin` header is present, it must match the allowlist exactly. Cross-site Fetch Metadata, a literal `null` origin, and missing CSRF headers are rejected with `403 CROSS_SITE_REQUEST`, `UNTRUSTED_ORIGIN`, or `CSRF_HEADER_REQUIRED`.
+- Keep the cookies returned by login and send them on requests that need a session. Auth, monitor, alert and incident responses use `Cache-Control: no-store`.
+- Every auth, alert or monitor write requires `X-CSRF-Protection: 1`. If an `Origin` header is present, it must match the allowlist exactly. Cross-site Fetch Metadata, a literal `null` origin, and missing CSRF headers are rejected with `403 CROSS_SITE_REQUEST`, `UNTRUSTED_ORIGIN`, or `CSRF_HEADER_REQUIRED`.
 - Success responses have `success: true`, `message`, and `data` where listed. Error responses contain `success: false`, `message`, `code`, and `requestId`, with optional safe `details` for validation. The generated `X-Request-Id` header correlates with server logs.
 - Shared errors include `400 INVALID_JSON` or `VALIDATION_ERROR`, `413 PAYLOAD_TOO_LARGE` above 100 KB, `429 RATE_LIMITED` with `Retry-After`, and `500 INTERNAL_SERVER_ERROR`. The API returns `404 ROUTE_NOT_FOUND` for unknown routes.
 
@@ -211,3 +211,9 @@ Limits are independent by action and return `429 RATE_LIMITED` with `Retry-After
 | Edit or delete monitor | 180 | 60 | 40 per account |
 | Manual check | 30 | 20 | 10 per account |
 | Dashboard or monitor statistics | 120 | 60 | 40 per account |
+
+## Alert preferences
+
+Verified sessions can GET or PATCH `/alerts/preferences` with no query parameters. PATCH accepts only `{"emailEnabled":true}` or `{"emailEnabled":false}` and requires the usual CSRF header. Both return HTTP 200 with the standard success envelope and data such as `{"emailEnabled":true,"deliveryConfigured":false}`. The first field is the saved account choice. The second reports global delivery availability and cannot guarantee delivery.
+
+The session determines ownership. An optional X-WolfSense-Account mismatch returns 409. Invalid input returns 400, missing authentication 401, verification or CSRF failure 403 and shared monitoring rate limits 429. Repeating the same update has no additional effect. After an uncertain save, read the preference before another edit.

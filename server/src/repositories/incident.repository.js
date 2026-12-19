@@ -80,14 +80,14 @@ export async function cancelIncident(client, monitorId, reason) {
   );
 }
 
-export async function findIncidentEmail(id, ownerId) {
+export async function findIncidentEmail(id) {
   const { rows } = await getPool().query(
     `SELECT u.email, m.name, i.started_at AS "startedAt", i.ended_at AS "endedAt"
      FROM public.incidents i
      JOIN public.monitors m ON m.id = i.monitor_id
      JOIN public.users u ON u.id = m.user_id
-     WHERE i.id = $1 AND u.id = $2 AND u.email_verified_at IS NOT NULL`,
-    [id, ownerId],
+     WHERE i.id = $1 AND u.incident_email_alerts_enabled AND u.email_verified_at IS NOT NULL`,
+    [id],
   );
   return rows[0];
 }

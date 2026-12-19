@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { preferences } from '../controllers/alert.controller.js';
 import { listIncidents } from '../controllers/incident.controller.js';
 import { validateIncidentList } from '../validations/incident.validation.js';
 import { checkNow, create, get, getCheck, list, listChecks, remove, update } from '../controllers/monitor.controller.js';
@@ -27,6 +28,9 @@ const readAccess = [
 ];
 
 router.get('/monitors', readAccess, validateListMonitors, list);
+router.get('/alerts/preferences', readAccess, preferences);
+router.patch('/alerts/preferences', requireCsrfProtection, monitorMutationLimits.process,
+  monitorMutationLimits.ip, requireAuth, requireVerifiedUser, monitorMutationLimits.account, preferences);
 router.get('/incidents', readAccess, validateIncidentList, listIncidents);
 const statsAccess = [
   monitorStatsLimits.process, monitorStatsLimits.ip, requireAuth, requireVerifiedUser, monitorStatsLimits.account,

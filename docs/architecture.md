@@ -1,5 +1,11 @@
 # WolfSense architecture
 
+## Account alert preferences
+
+The verified Alerts page scopes requests to the current account and discards stale responses. A failed or interrupted save with an unknown outcome requires a fresh read before another edit. Saving never schedules email or replays history.
+
+Only newly committed scheduled incident openings and recoveries enter the process-local delivery service. The global switch, production block and SMTP availability gate admission. Each of three concurrent slots rechecks the incident, monitor, verified owner and saved consent in one query immediately before sending. Opting out blocks future sends but cannot recall work that passed this check. Shutdown stops admission and drains within the existing deadline. There is no queue, retry or inbox guarantee.
+
 ## Application structure
 
 WolfSense runs a React client and a single Express API. The Express process hosts authentication, monitor management, and the scheduler as separate modules. Keeping them in one process makes local setup straightforward and lets manual and scheduled checks share the same execution guard. PostgreSQL stores sessions and next-check times so restarting the application preserves them.

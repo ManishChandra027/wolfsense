@@ -60,12 +60,12 @@ For browser suites, install `playwright-core` in a separate tooling directory an
 
 ## Local incident email alerts
 
-Leave `INCIDENT_EMAIL_ALERTS_ENABLED=false` (the default) outside controlled testing. Production skips delivery even with the flag enabled. Until account preferences exist, use an isolated local database with a consenting, verified test owner. Set `INCIDENT_EMAIL_TEST_OWNER_ID` to that user's UUID. Without a match, no mail is sent.
+Leave `INCIDENT_EMAIL_ALERTS_ENABLED=false` (the default) outside controlled testing. Production skips delivery even with the flag enabled. Apply the preference migration to an isolated local database. Sign in with a verified test account, open Alerts, turn on Email alerts and save. The preference defaults to off and persists even if delivery is unavailable. The former test-owner ID setting no longer restricts delivery.
 
 1. Configure the existing SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, SMTP_FROM and distinct OTP_HMAC_SECRET settings with a TLS-capable test inbox. Use a harmless monitor name since it appears in both email bodies.
 2. Enable local monitor execution and scheduling, set `INCIDENT_EMAIL_ALERTS_ENABLED=true` and restart. Use an approved public test endpoint you control. Let two consecutive scheduled checks fail, then restore it for a successful scheduled check. Check the test inbox for downtime and recovery messages with UTC times. Disable alerts and restart afterward.
 3. For offline verification, run `npm test -- --maxWorkers=3` from server. The disposable incident lifecycle test also replaces Nodemailer with a failing test transport.
 
-Only committed openings and recoveries trigger attempts. Manual, UNKNOWN, duplicate, discarded and repeated observations, cancellations and startup history produce no alerts. After commit, WolfSense looks up the incident, monitor and verified owner again. Up to three lookups and deliveries run concurrently per process with no waiting queue. Shutdown stops admission and drains within the existing ten-second deadline.
+Only committed openings and recoveries trigger attempts. Manual, UNKNOWN, duplicate, discarded and repeated observations, cancellations and startup history produce no alerts. After commit, WolfSense looks up the incident, monitor and verified owner and saved opt-in again. Disabling alerts cannot cancel SMTP work already in progress. Up to three lookups and deliveries run concurrently per process with no waiting queue. Shutdown stops admission and drains within the existing ten-second deadline.
 
 Delivery is best effort. Process termination, full capacity, missing configuration, database or SMTP errors and ambiguous commit or SMTP acceptance can lose alerts. There are no retries or replay. SMTP acceptance does not guarantee inbox delivery, ordering or exactly-once delivery.

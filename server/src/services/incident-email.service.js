@@ -12,17 +12,20 @@ function skipped(reason) {
 }
 
 async function deliver({ id, status }) {
-  const message = await findIncidentEmail(id, env.INCIDENT_EMAIL_TEST_OWNER_ID);
+  const message = await findIncidentEmail(id);
   if (!message) return skipped('no_eligible_owner');
   const send = status === 'OPEN' ? sendDowntimeEmail : sendRecoveryEmail;
   if (!await send(message)) throw new Error('Delivery failed');
 }
 
+export function deliveryConfigured() {
+  return env.NODE_ENV !== 'production' && env.INCIDENT_EMAIL_ALERTS_ENABLED && isMailConfigured();
+}
+
 export function notifyIncident(transition) {
   if (!env.INCIDENT_EMAIL_ALERTS_ENABLED) return;
-  if (env.NODE_ENV === 'production' || !env.INCIDENT_EMAIL_TEST_OWNER_ID) return skipped('restricted');
+  if (!deliveryConfigured()) return skipped('unavailable');
   if (stopping) return skipped('shutdown');
-  if (!isMailConfigured()) return skipped('smtp_unavailable');
   if (active.size >= limit) return skipped('capacity');
 
   const task = deliver(transition)

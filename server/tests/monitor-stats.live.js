@@ -1,4 +1,4 @@
-// Run against a disposable database with all ten migrations applied.
+// Run against a disposable database with all eleven migrations applied.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -122,7 +122,7 @@ try {
     (SELECT count(*)::int FROM public.pgmigrations) AS migrations,
     NOT EXISTS (SELECT 1 FROM public.users) AND NOT EXISTS (SELECT 1 FROM public.monitors)
       AND NOT EXISTS (SELECT 1 FROM public.monitor_checks) AS empty`);
-  assert.deepEqual(identity, { name: database, port: Number(dbUrl.port), migrations: 10, empty: true });
+  assert.deepEqual(identity, { name: database, port: Number(dbUrl.port), migrations: 11, empty: true });
 
   stage = 'weighted current-revision statistics and owner isolation';
   const owner = await account('owner');
