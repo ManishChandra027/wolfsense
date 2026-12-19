@@ -69,3 +69,22 @@ Leave `INCIDENT_EMAIL_ALERTS_ENABLED=false` (the default) outside controlled tes
 Only committed openings and recoveries trigger attempts. Manual, UNKNOWN, duplicate, discarded and repeated observations, cancellations and startup history produce no alerts. After commit, WolfSense looks up the incident, monitor and verified owner and saved opt-in again. Disabling alerts cannot cancel SMTP work already in progress. Up to three lookups and deliveries run concurrently per process with no waiting queue. Shutdown stops admission and drains within the existing ten-second deadline.
 
 Delivery is best effort. Process termination, full capacity, missing configuration, database or SMTP errors and ambiguous commit or SMTP acceptance can lose alerts. There are no retries or replay. SMTP acceptance does not guarantee inbox delivery, ordering or exactly-once delivery.
+
+## Dashboard WebSocket
+
+Install dependencies in both server and client. Vite proxies the same-origin WebSocket through the API prefix. Keep the exact browser origin (including scheme and non-default port) in AUTH_TRUSTED_ORIGINS. HTTPS pages use WSS automatically. The existing access cookie covers this path. No separate WebSocket credentials or listening port are needed.
+
+For Nginx, put this more specific location beside the existing API proxy in the TLS server block. Adjust the upstream to the existing Express listener. Preserve Origin, the cookie and the full request path.
+
+```nginx
+location /api/v1/live/ {
+    proxy_pass http://127.0.0.1:5000;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 75s;
+}
+```
+
+Check a verified dashboard for a single 101 upgrade and the Live label. Store a check from another tab and confirm that Overview and matching details refresh without changing filters. Block the upgrade and close the socket to verify Reconnecting and visible-tab polling after 60 seconds. Unblock it to verify immediate REST reconciliation. Sign out to check cleanup.

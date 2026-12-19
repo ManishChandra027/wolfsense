@@ -6,6 +6,7 @@ import { findOwnerMonitorCheckSnapshot } from '../repositories/monitor.repositor
 import { ApiError } from '../utils/ApiError.js';
 import { encodeHistoryCursor } from '../utils/monitorHistoryCursor.js';
 import { monitorRetentionReady } from './monitor-retention.service.js';
+import { monitorUpdated } from './monitor-live.service.js';
 import { notifyIncident } from './incident-email.service.js';
 import { evaluateIncident } from './incident.service.js';
 
@@ -88,6 +89,7 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId) {
   } catch {
     throw new ApiError(500, 'The monitor check could not be stored.', 'MONITOR_CHECK_PERSISTENCE_FAILED');
   }
+  if (resultAfterCommit.status === 'stored') monitorUpdated(userId, id);
   if (transition) notifyIncident(transition);
   return resultAfterCommit;
 }

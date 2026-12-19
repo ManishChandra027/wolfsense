@@ -25,7 +25,7 @@ function MonitorDetail({ userId, monitorId }) {
   const navigate = useNavigate();
   const [range, setRange] = useState('24h');
   const read = useCallback((signal) => getMonitor(userId, monitorId, signal), [userId, monitorId]);
-  const { data, failure, loading, reload } = useMonitorData(read);
+  const { data, failure, loading, reload } = useMonitorData(read, { liveUpdates: true, monitorId });
   const readStats = useCallback(async (signal) => {
     try {
       return await getMonitorStats(userId, monitorId, range, signal);
@@ -35,7 +35,7 @@ function MonitorDetail({ userId, monitorId }) {
     }
   }, [userId, monitorId, range, reload]);
   const active = data?.monitor.isActive;
-  const stats = useMonitorData(readStats, { respectRetryAfter: true, autoRefresh: active });
+  const stats = useMonitorData(readStats, { respectRetryAfter: true, autoRefresh: active, liveUpdates: true, monitorId });
   const history = useMonitorHistory(userId, monitorId, reload, active);
   const manual = useManualMonitorCheck(userId, monitorId, () => {
     stats.reload();
@@ -85,7 +85,7 @@ function MonitorDetail({ userId, monitorId }) {
               className="inline-flex min-h-10 items-center px-2 text-sm font-medium text-primary underline underline-offset-4">View Incidents</Link>
           </div>
           {active && <p className="text-sm text-secondary-foreground">
-            Automatic checks every {intervalLabel(monitor.intervalSeconds)}. Results refresh every minute while this tab is visible.
+            Automatic checks every {intervalLabel(monitor.intervalSeconds)}.
           </p>}
           {observed && !mismatch && <LatestObservation monitor={observed} />}
           {manual.failure && <AuthError failure={manual.failure} />}

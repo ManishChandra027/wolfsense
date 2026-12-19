@@ -15,6 +15,17 @@ vi.mock('../src/db/index.js', () => ({
   closeDatabasePool: vi.fn(),
   verifyDatabaseConnection: vi.fn(),
 }));
+vi.mock('../src/services/monitor-live.service.js', () => {
+  let listener;
+  return {
+    startMonitorLive: (server) => { listener = server; },
+    stopMonitorLive: () => {
+      const server = listener;
+      listener = undefined;
+      if (server) return new Promise((resolve) => server.close(resolve));
+    },
+  };
+});
 vi.mock('../src/services/monitor-execution.service.js', () => ({ stopMonitorExecutions: vi.fn() }));
 vi.mock('../src/services/monitor-scheduler.service.js', () => ({
   startMonitorScheduler: vi.fn(), stopMonitorScheduler: vi.fn(),
@@ -46,12 +57,17 @@ afterEach(() => {
 
 it('waits for PostgreSQL before listening and drains HTTP before closing the pool', async () => {
   const databaseCheck = Promise.withResolvers();
-  verifyDatabaseConnection.mockReturnValue(databaseCheck.promise);
+  const started = Promise.withResolvers();
+  verifyDatabaseConnection.mockImplementation(() => {
+    started.resolve();
+    return databaseCheck.promise;
+  });
   const server = Object.assign(new EventEmitter(), { listening: true, close: vi.fn() });
   app.listen.mockReturnValue(server);
 
   const startup = import('../src/server.js');
-  await vi.waitFor(() => expect(verifyDatabaseConnection).toHaveBeenCalledTimes(1));
+  await started.promise;
+  expect(verifyDatabaseConnection).toHaveBeenCalledOnce();
   expect(app.listen).not.toHaveBeenCalled();
 
   databaseCheck.resolve();

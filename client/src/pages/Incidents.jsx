@@ -65,7 +65,7 @@ function IncidentHistory({ userId, monitorId }) {
   const cursor = cursors.at(-1);
   const read = useCallback((signal) => listIncidents(userId, { status, monitorId, cursor }, signal),
     [userId, status, monitorId, cursor]);
-  const { data, loading, waiting, failure, reload } = useMonitorData(read, { respectRetryAfter: true });
+  const { data, loading, waiting, failure, reload } = useMonitorData(read, { respectRetryAfter: true, autoRefresh: !cursor, monitorId });
   const recoverable = failure && (['network', 'timeout'].includes(failure.kind) ||
     failure.status === 429 || failure.status >= 500);
   const page = data ?? (loading || recoverable ? snapshot : null);

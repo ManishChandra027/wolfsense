@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer } from '../../client/node_modules/vite/dist/node/index.js';
+import { startMonitorLive, stopMonitorLive } from '../src/services/monitor-live.service.js';
+import { recordMonitorCheck } from '../src/services/monitor-check.service.js';
+import { findOwnerMonitorCheckSnapshot } from '../src/repositories/monitor.repository.js';
 import app from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { closeDatabasePool, getPool } from '../src/db/index.js';
@@ -35,11 +38,12 @@ try {
       CASE WHEN n = 2 THEN 'TARGET_CHANGED' WHEN n > 0 THEN 'RECOVERED' END
     FROM generate_series(0, 10) n`, [monitorId]);
   api = app.listen(0, '127.0.0.1');
+  startMonitorLive(api);
   await once(api, 'listening');
   vite = await createServer({
     root: fileURLToPath(new URL('../../client/', import.meta.url)), logLevel: 'error',
     server: { host: '127.0.0.1', port: 0, strictPort: true,
-      proxy: { '^/api(?:/|\\?|$)': { target: 'http://127.0.0.1:' + api.address().port } } },
+      proxy: { '^/api(?:/|\\?|$)': { ws: true, target: 'http://127.0.0.1:' + api.address().port } } },
   });
   await vite.listen();
   const origin = 'http://127.0.0.1:' + vite.httpServer.address().port;
@@ -52,6 +56,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.name));
   page.setDefaultTimeout(15000);
   await page.goto(origin + '/dashboard/alerts');
+  await page.getByText('Live', { exact: true }).waitFor();
   const toggle = page.getByRole('switch', { name: 'Email alerts' });
   await toggle.waitFor();
   assert.equal(await toggle.isChecked(), false);
@@ -106,11 +111,25 @@ try {
   await history.getByText('Ongoing').waitFor();
   await page.getByRole('link', { name: 'All incidents' }).click();
   await page.waitForURL(origin + '/dashboard/incidents');
+  await page.goto(origin + '/dashboard/monitors/' + monitorId);
+  await page.getByText('Live', { exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Storefront API' }).waitFor();
+  await page.getByText('No checks match these filters on this page.').waitFor();
+  const snapshot = await findOwnerMonitorCheckSnapshot(id, monitorId);
+  const refresh = page.waitForResponse((res) => res.url().includes('/' + monitorId + '/stats?') && res.ok());
+  const stored = await recordMonitorCheck(snapshot, {
+    outcome: 'UP', durationMs: 80, responseTimeMs: 77, statusCode: 200,
+    failureCode: null, checkedAt: new Date().toISOString(),
+  }, 'SCHEDULED', randomUUID());
+  assert.equal(stored.status, 'stored');
+  await refresh;
+  await page.getByText(/77\s*ms/).first().waitFor();
+  console.log('WebSocket upgrade and committed check refresh passed.');
   assert.deepEqual(errors, []);
   console.log('Incident navigation, pagination, filtering and details round trip passed.');
 } finally {
   await browser?.close();
   await vite?.close();
-  if (api) await new Promise((resolve) => api.close(resolve));
+  await stopMonitorLive();
   await closeDatabasePool();
 }

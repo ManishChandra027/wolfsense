@@ -27,7 +27,7 @@ export function useMonitorHistory(userId, monitorId, reloadMonitor, active) {
       throw error;
     }
   }, [userId, monitorId, filters, cursor, reloadMonitor]);
-  const result = useMonitorData(read, { respectRetryAfter: true, autoRefresh: active && !cursor });
+  const result = useMonitorData(read, { respectRetryAfter: true, autoRefresh: active && !cursor, liveUpdates: !cursor, monitorId });
   const { reload } = result;
 
   function refreshFirst() {

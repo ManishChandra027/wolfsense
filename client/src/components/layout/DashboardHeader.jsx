@@ -1,4 +1,6 @@
 import { ChevronDown, Menu, UserRound } from 'lucide-react';
+import { useContext } from 'react';
+import { MonitorLive } from '../../hooks/useMonitorLive.js';
 import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { getDashboardPageTitle, settingsPath } from '../../config/navigation.js';
@@ -12,6 +14,7 @@ function closeAccountMenu(details) {
 }
 
 export default function DashboardHeader({ pathname, menuButtonRef, drawerId, onOpenNavigation }) {
+  const { live } = useContext(MonitorLive);
   const user = useSelector(selectAuthUser);
   const title = getDashboardPageTitle(pathname);
 
@@ -22,6 +25,10 @@ export default function DashboardHeader({ pathname, menuButtonRef, drawerId, onO
           aria-label="Open navigation" aria-haspopup="dialog" aria-controls={drawerId} onClick={onOpenNavigation} />
         <p className="truncate font-semibold" title={title}>{title}</p>
       </div>
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-secondary-foreground">
+        <span aria-hidden="true" className={`size-2 rounded-full ${live ? 'bg-primary' : 'bg-secondary-foreground'}`} />
+        {live ? 'Live' : 'Reconnecting'}
+      </span>
       <details key={pathname} className="group relative shrink-0" onKeyDown={(event) => {
         if (event.key === 'Escape' && event.currentTarget.open) {
           event.preventDefault();

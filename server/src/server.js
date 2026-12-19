@@ -2,6 +2,7 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import app from './app.js';
 import { closeDatabasePool, verifyDatabaseConnection } from './db/index.js';
+import { startMonitorLive, stopMonitorLive } from './services/monitor-live.service.js';
 import { stopMonitorExecutions } from './services/monitor-execution.service.js';
 import { startMonitorScheduler, stopMonitorScheduler } from './services/monitor-scheduler.service.js';
 import { startMonitorRetention, stopMonitorRetention } from './services/monitor-retention.service.js';
@@ -26,11 +27,7 @@ async function shutdown() {
   }, shutdownTimeoutMs);
 
   try {
-    if (server?.listening) {
-      await new Promise((resolve, reject) => {
-        server.close((error) => error ? reject(error) : resolve());
-      });
-    }
+    await stopMonitorLive();
   } catch {
     logger.error({ event: 'shutdown_failed', resource: 'http' }, 'Could not close the HTTP server');
     process.exitCode = 1;
@@ -76,6 +73,7 @@ async function start() {
 
   logger.info({ event: 'database_connected' }, 'PostgreSQL connectivity verified');
   server = app.listen(env.PORT);
+  startMonitorLive(server);
   server.headersTimeout = 15_000;
   server.requestTimeout = 30_000;
   server.once('listening', () => {

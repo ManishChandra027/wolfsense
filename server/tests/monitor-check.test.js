@@ -4,10 +4,12 @@ import { monitorCheckFailures } from '../src/config/monitor.js';
 import { logger } from '../src/config/logger.js';
 import { getPool } from '../src/db/index.js';
 import { findOwnerMonitorCheckSnapshot, updateOwnerMonitor } from '../src/repositories/monitor.repository.js';
+import { monitorUpdated } from '../src/services/monitor-live.service.js';
 import { notifyIncident } from '../src/services/incident-email.service.js';
 import { evaluateIncident } from '../src/services/incident.service.js';
 import { recordMonitorCheck } from '../src/services/monitor-check.service.js';
 
+vi.mock('../src/services/monitor-live.service.js', () => ({ monitorUpdated: vi.fn() }));
 vi.mock('../src/services/incident-email.service.js', () => ({ notifyIncident: vi.fn() }));
 vi.mock('../src/services/incident.service.js', () => ({ evaluateIncident: vi.fn() }));
 vi.mock('../src/db/index.js', () => ({ getPool: vi.fn() }));
@@ -145,6 +147,7 @@ it('discards an existing attempt ID without returning or overwriting the existin
   useDatabase({ stored: null });
   expect(await recordMonitorCheck(snapshot, up, 'MANUAL', attemptId))
     .toEqual({ status: 'discarded', reason: 'DUPLICATE_ATTEMPT' });
+  expect(monitorUpdated).not.toHaveBeenCalled();
   expect(query).toHaveBeenLastCalledWith('COMMIT');
 });
 
@@ -191,9 +194,12 @@ it.each(['OPEN', 'RESOLVED'])('admits %s only after commit and client release', 
   const save = () => recordMonitorCheck(snapshot, up, 'SCHEDULED', attemptId);
   useDatabase({ rejectAt: 'COMMIT' });
   await expect(save()).rejects.toMatchObject({ code: 'MONITOR_CHECK_PERSISTENCE_FAILED' });
+  expect(monitorUpdated).not.toHaveBeenCalled();
   expect(notifyIncident).not.toHaveBeenCalled();
   useDatabase();
   await expect(save()).resolves.toEqual({ status: 'stored', check: row });
+  expect(monitorUpdated).toHaveBeenCalledExactlyOnceWith(snapshot.userId, snapshot.id);
+  expect(release.mock.invocationCallOrder.at(-1)).toBeLessThan(monitorUpdated.mock.invocationCallOrder[0]);
   expect(notifyIncident).toHaveBeenCalledExactlyOnceWith(transition);
   expect(release.mock.invocationCallOrder.at(-1)).toBeLessThan(notifyIncident.mock.invocationCallOrder[0]);
 });

@@ -6,6 +6,14 @@ The verified Alerts page scopes requests to the current account and discards sta
 
 Only newly committed scheduled incident openings and recoveries enter the process-local delivery service. The global switch, production block and SMTP availability gate admission. Each of three concurrent slots rechecks the incident, monitor, verified owner and saved consent in one query immediately before sending. Opting out blocks future sends but cannot recall work that passed this check. Shutdown stops admission and drains within the existing deadline. There is no queue, retry or inbox guarantee.
 
+## Dashboard live updates
+
+The scheduler, check persistence and API share one process. Socket.IO attaches to the Express HTTP listener at `/api/v1/live/` using WebSocket only. The server checks the exact Origin allowlist, verifies the HTTP-only access cookie and loads a verified active session before assigning a private owner room. Client identity and room claims are ignored. Access expiry disconnects the socket. An account change or logout tears down the tab connection. Each update rechecks the connected sessions before sending, so revocation also stops delivery from other tabs.
+
+Stored manual and scheduled checks (including committed incident transitions) and successful monitor mutations invalidate the owner's view via `monitor:updated` with only `{ "monitorId": "…" }`. Discarded attempts and failed commits produce no event. REST supplies all data. The verified dashboard layout owns one connection. Overview refreshes its summary and charts, details filter by ID, and first-page history and incidents keep their filters. Older cursor pages remain stable. Updates within 450 ms share a trailing read. Hidden tabs defer it until visible.
+
+Transport reconnection uses Socket.IO backoff. Server disconnects and rejected sessions use the existing REST session coordinator before reconnecting. Reconnect triggers a read to cover missed changes. Delivery is best effort within one process. There is no replay or cross-process adapter. Shutdown closes sockets and the HTTP listener before ending the database pool.
+
 ## Application structure
 
 WolfSense runs a React client and a single Express API. The Express process hosts authentication, monitor management, and the scheduler as separate modules. Keeping them in one process makes local setup straightforward and lets manual and scheduled checks share the same execution guard. PostgreSQL stores sessions and next-check times so restarting the application preserves them.
@@ -335,7 +343,7 @@ The shared metric cards display backend aggregates directly in one, two, or four
 
 The detail view places monitor identity and routine actions first, then latest availability, manual-result feedback, performance, history, and saved configuration. It keys its local state by account and monitor ID and loads configuration, statistics, and history separately under the existing session coordinator. Each response identifies the target revision in its own database snapshot. A revision mismatch hides the older or otherwise incompatible panel and offers one user-initiated refresh. A statistics or history 404 triggers a configuration refresh. The separate requests cannot provide an atomic view or detect a target change after the snapshots were read.
 
-The shared range control keeps Retry-After as a deadline in the read hook, including while configuration reloads and the control is temporarily unmounted. A confirmed local change refreshes configuration and statistics and clears the previous manual result. A confirmed manual check or reconciled attempt refreshes statistics and history and retains its separate result. Refreshes initiated by confirmations wait out an active deadline. Analytics reads never execute a check, and the page uses no polling. The Overview and detail routes import the same lazy Recharts panels.
+The shared range control keeps Retry-After as a deadline in the read hook, including while configuration reloads and the control is temporarily unmounted. A confirmed local change refreshes configuration and statistics and clears the previous manual result. A confirmed manual check or reconciled attempt refreshes statistics and history and retains its separate result. Refreshes initiated by confirmations wait out an active deadline. Analytics reads never execute a check. Visible tabs poll every minute when live updates are unavailable. The Overview and detail routes import the same lazy Recharts panels.
 
 ### Monitor check history
 

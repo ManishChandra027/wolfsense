@@ -7,12 +7,13 @@ import {
 import { ApiError } from '../utils/ApiError.js';
 import { decodeMonitorCursor, encodeMonitorCursor } from '../utils/monitorCursor.js';
 import { validateMonitorTarget } from '../utils/monitorUrl.js';
+import { monitorUpdated } from './monitor-live.service.js';
 import { cancelForMonitorUpdate } from './incident.service.js';
 
 export async function createMonitor(userId, { name, targetUrl, intervalSeconds }) {
   const canonicalUrl = await validateMonitorTarget(targetUrl);
 
-  return withTransaction(async (client) => {
+  const created = await withTransaction(async (client) => {
     const owner = await lockMonitorOwner(client, userId);
     if (!owner) throw new ApiError(401, 'Session is invalid or expired.', 'SESSION_INVALID');
     if (!owner.isEmailVerified) throw new ApiError(403, 'Verify your email to continue.', 'EMAIL_NOT_VERIFIED');
@@ -23,6 +24,8 @@ export async function createMonitor(userId, { name, targetUrl, intervalSeconds }
     }
     return insertMonitor(client, userId, { name, targetUrl: canonicalUrl, intervalSeconds });
   });
+  monitorUpdated(userId, created.id);
+  return created;
 }
 
 export async function listMonitors(userId, { limit, cursor, isActive }) {
@@ -48,6 +51,12 @@ function monitorNotFound() {
 }
 
 export async function updateMonitor(userId, monitorId, input) {
+  const monitor = await applyUpdate(userId, monitorId, input);
+  monitorUpdated(userId, monitorId);
+  return monitor;
+}
+
+async function applyUpdate(userId, monitorId, input) {
   let changes = input;
   if (Object.hasOwn(input, 'targetUrl')) {
     if (!await ownerMonitorExists(userId, monitorId)) throw monitorNotFound();
@@ -70,4 +79,5 @@ export async function updateMonitor(userId, monitorId, input) {
 
 export async function deleteMonitor(userId, monitorId) {
   if (!await deleteOwnerMonitor(userId, monitorId)) throw monitorNotFound();
+  monitorUpdated(userId, monitorId);
 }

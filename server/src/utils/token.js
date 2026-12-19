@@ -52,7 +52,7 @@ export function verifyAccessToken(token) {
     throw new ApiError(401, 'Access token has expired.', 'ACCESS_TOKEN_EXPIRED');
   }
 
-  return { userId: claims.sub, sessionId: claims.sid };
+  return { userId: claims.sub, sessionId: claims.sid, expiresAt: claims.exp * 1000 };
 }
 
 function hashOpaqueToken(token, bytes) {
