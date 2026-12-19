@@ -52,7 +52,8 @@ async function run() {
   nodemailer.createTransport = () => ({
     async sendMail(mail) {
       messages.push(mail);
-      throw new Error('Simulated SMTP failure');
+      if (messages.length === 3) throw new Error('Simulated SMTP failure');
+      return { accepted: [mail.to.address] };
     },
   });
   Object.assign(env, { INCIDENT_EMAIL_ALERTS_ENABLED: true,
