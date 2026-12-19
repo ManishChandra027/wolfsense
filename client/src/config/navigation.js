@@ -6,6 +6,7 @@ import { matchPath } from 'react-router-dom';
 
 export const dashboardPath = '/dashboard';
 export const monitorsPath = '/dashboard/monitors';
+export const incidentsPath = '/dashboard/incidents';
 export const settingsPath = '/dashboard/settings';
 export const legacyAnalyticsPath = '/dashboard/analytics';
 
@@ -17,16 +18,13 @@ export const navigationGroups = [
       {
         path: monitorsPath, label: 'Monitors', Icon: HeartPulse, status: 'available', matchChildren: true,
       },
+      { path: incidentsPath, label: 'Incidents', Icon: ListTodo, status: 'available' },
       { path: settingsPath, label: 'Settings', Icon: Settings, status: 'available' },
     ],
   },
   {
     label: 'Planned modules',
     items: [
-      {
-        path: '/dashboard/incidents', label: 'Incidents', Icon: ListTodo, status: 'planned', version: 'V3',
-        description: 'Track outages and review the timeline of each incident.',
-      },
       {
         path: '/dashboard/alerts', label: 'Alerts', Icon: Bell, status: 'planned', version: 'V3',
         description: 'Configure how your team hears about outages and recoveries.',

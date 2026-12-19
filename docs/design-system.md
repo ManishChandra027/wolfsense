@@ -88,8 +88,10 @@ Keep the public page focused on implemented HTTP(S) monitoring, manual and sched
 
 ## Dashboard navigation
 
-- **V1** — Overview, Monitors, Settings
-- **Future modules** — Incidents, Alerts, Status Pages, Deployments, Infrastructure, Logs, Integrations, AI Assistant
+- **Workspace** — Overview, Monitors, Incidents, Settings
+- **Future modules** — Alerts, Status Pages, Deployments, Infrastructure, Logs, Integrations, AI Assistant
+
+Incident history uses aligned columns on wide screens and labeled, stacked rows on smaller screens. Pair each status with a text label. Use danger for open incidents, success for resolved incidents and neutral for cancellations. Show the closure reason separately and mark incidents from a previous target.
 
 Keep primary destinations visible. Group future modules under one native Planned modules disclosure. Open it when a planned destination is active. Use the same WolfSense brand in all layouts and expose `aria-current="page"` for the selected destination. Unfinished destinations use the shared Coming Soon card. V1 analytics live in Overview and Monitor Details. The legacy Analytics URL redirects to Overview.
 

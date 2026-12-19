@@ -339,6 +339,14 @@ The versioned history cursor binds the monitor and effective filters to the last
 
 The history panel validates each result and uses local filters and visited cursors inside the account-and-monitor keyed detail route. Changing a filter cancels the obsolete request and starts from the first page. Confirmed manual results and confirmed monitor mutations also reload history from the first page. An active retry deadline delays requested reads across filter callbacks and control remounts. A history 404 refreshes configuration. History, configuration, and statistics can represent different request snapshots.
 
+### Frontend incident history
+
+The verified dashboard lazy-loads `/dashboard/incidents`. Monitor Details links to the same page with a `monitorId` query parameter. Invalid links stop before a request. Missing or inaccessible monitors offer a return to all incidents.
+
+The incident service uses the shared monitoring request helper and session coordinator for [incident reads](api.md#incident-history). Zod validates the lifecycle fields, filter scope, order and pagination. The page requests ten rows at a time, forwards opaque cursors unchanged and resets pagination on filter changes. It displays timestamps in the browser's local time zone and calculates closed durations from the two UTC instants.
+
+Account and monitor changes remount the history. Replaced reads are aborted. A manual refresh can retain the same page during network failures, rate limits or server errors. Retry controls respect `Retry-After`. The page does not poll.
+
 ### Frontend monitor management
 
 The verified dashboard branch lazy-loads the monitor list and details pages. `monitorService.js` uses the shared Axios client, validates response envelopes, and returns normalized errors. The two pages share the native dialog, form, state badges, and action controls. Local hooks isolate saved data and pending actions by account and route. Reads abort when replaced or unmounted, and the coordinator also discards stale session results.

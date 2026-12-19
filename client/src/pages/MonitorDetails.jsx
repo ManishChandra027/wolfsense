@@ -10,7 +10,7 @@ import MonitorCheckHistory from '../components/monitors/MonitorCheckHistory.jsx'
 import MonitorCheckResult from '../components/monitors/MonitorCheckResult.jsx';
 import { MonitorButtons, MonitorDeleteButton, MonitorDialogs, MonitorStatus } from '../components/monitors/MonitorControls.jsx';
 import MonitorPerformance, { LatestObservation } from '../components/monitors/MonitorPerformance.jsx';
-import { monitorsPath } from '../config/navigation.js';
+import { incidentsPath, monitorsPath } from '../config/navigation.js';
 import { selectAuthUser } from '../features/auth/authSelector.js';
 import { useMonitorActions } from '../hooks/useMonitorActions.js';
 import { useManualMonitorCheck } from '../hooks/useManualMonitorCheck.js';
@@ -81,6 +81,8 @@ function MonitorDetail({ userId, monitorId }) {
               disabled={!!manual.pending || !!actions.dialog || actions.busy || actions.uncertain || manual.secondsLeft > 0}
               onClick={manual.run}>{manual.secondsLeft > 0 ? 'Check again in ' + manual.secondsLeft + 's' : checkLabel}</Button>}
             <MonitorButtons monitor={monitor} actions={actions} disabled={!!manual.pending} hideDelete />
+            <Link to={`${incidentsPath}?monitorId=${monitor.id}`}
+              className="inline-flex min-h-10 items-center px-2 text-sm font-medium text-primary underline underline-offset-4">View Incidents</Link>
           </div>
           {active && <p className="text-sm text-secondary-foreground">
             Automatic checks every {intervalLabel(monitor.intervalSeconds)}. Results refresh every minute while this tab is visible.

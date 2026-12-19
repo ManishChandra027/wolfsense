@@ -53,6 +53,9 @@ async function request(userId, config, schema, signal, manualCheck = false) {
   }, signal);
 }
 
+export const readMonitoringData = (userId, url, params, schema, signal) =>
+  request(userId, { method: 'get', url, params }, schema, signal);
+
 export const listMonitors = (userId, params, signal) =>
   request(userId, { method: 'get', url: path, params }, page, signal);
 export const getDashboardStats = (userId, range, signal) =>

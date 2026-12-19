@@ -54,11 +54,11 @@ function mockNativeDialog() {
 afterEach(() => localStorage.removeItem('wolfsense-theme'));
 
 it('loads a planned module lazily while leaving the dashboard shell rendered', async () => {
-  renderDashboard('/dashboard/incidents');
+  renderDashboard('/dashboard/alerts');
   expect(screen.getByRole('status')).toHaveTextContent('Loading page');
   const navigation = dashboardNav();
-  expect(within(navigation).getByRole('link', { name: 'Incidents, planned' })).toHaveAttribute('aria-current', 'page');
-  expect(await heading('Incidents')).toBeVisible();
+  expect(within(navigation).getByRole('link', { name: 'Alerts, planned' })).toHaveAttribute('aria-current', 'page');
+  expect(await heading('Alerts')).toBeVisible();
   expect(dashboardNav()).toBe(navigation);
   expect(screen.getByRole('heading', { name: 'Coming soon' })).toBeVisible();
   expect(screen.getByText('Planned for V3')).toBeVisible();
@@ -74,7 +74,8 @@ it('redirects the old Analytics route to the real Overview without a planned Ana
   expect(navigation.queryByRole('link', { name: /Analytics/ })).not.toBeInTheDocument();
   const plannedModules = navigation.getByLabelText('Planned modules').closest('details');
   expect(plannedModules).not.toHaveAttribute('open');
-  expect(within(plannedModules).getByRole('link', { name: 'Incidents, planned', hidden: true })).toHaveAttribute('href', '/dashboard/incidents');
+  expect(navigation.getByRole('link', { name: 'Incidents' })).toHaveAttribute('href', '/dashboard/incidents');
+  expect(within(plannedModules).queryByText('Incidents')).not.toBeInTheDocument();
 });
 
 it('uses the public header and waits for a confirmed session before showing account navigation', () => {

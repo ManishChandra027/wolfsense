@@ -231,11 +231,12 @@ try {
           const close = drawer.getByRole('button', { name: 'Close navigation' });
           assert.ok(await close.evaluate((element) => document.activeElement === element));
           const planned = drawer.getByLabel('Planned modules');
-          const incidents = drawer.getByRole('link', { name: 'Incidents, planned' });
-          assert.equal(await incidents.isVisible(), false);
+          assert.ok(await drawer.getByRole('link', { name: 'Incidents' }).isVisible());
+          const alerts = drawer.getByRole('link', { name: 'Alerts, planned' });
+          assert.equal(await alerts.isVisible(), false);
           await planned.focus();
           await page.keyboard.press('Enter');
-          await incidents.waitFor();
+          await alerts.waitFor();
           await page.keyboard.press('Escape');
           await drawer.waitFor({ state: 'hidden' });
           assert.ok(await opener.evaluate((element) => document.activeElement === element));
