@@ -39,6 +39,10 @@ try {
     FROM generate_series(0, 10) n`, [monitorId]);
   api = app.listen(0, '127.0.0.1');
   startMonitorLive(api);
+  let transport;
+  api.on('upgrade', (request, socket) => {
+    if (request.url.startsWith('/api/v1/live/')) transport = socket;
+  });
   await once(api, 'listening');
   vite = await createServer({
     root: fileURLToPath(new URL('../../client/', import.meta.url)), logLevel: 'error',
@@ -66,6 +70,10 @@ try {
   await page.reload();
   await toggle.waitFor();
   assert.equal(await toggle.isChecked(), true);
+  await page.getByText('Email alerts', { exact: true }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText('Preference saved.').waitFor();
+  assert.equal(await toggle.isChecked(), false);
   for (const width of [1440, 375]) {
     await page.setViewportSize({ width, height: 900 });
     for (const colorScheme of ['light', 'dark']) {
@@ -125,6 +133,23 @@ try {
   await refresh;
   await page.getByText(/77\s*ms/).first().waitFor();
   console.log('WebSocket upgrade and committed check refresh passed.');
+  await page.goto(origin + '/dashboard');
+  await page.getByText('Live', { exact: true }).waitFor();
+  await page.getByRole('link', { name: 'Storefront API' }).waitFor();
+  const previous = transport;
+  const sync = page.waitForResponse((res) => res.url().includes('/monitors/stats?') && res.ok());
+  previous.destroy();
+  await page.getByText('Reconnecting', { exact: true }).waitFor();
+  await page.getByText('Live', { exact: true }).waitFor();
+  await sync;
+  assert.notEqual(transport, previous);
+  const closed = once(transport, 'close');
+  await page.getByLabel('Account menu').click();
+  await button('Sign out').click();
+  await page.waitForURL('**/login');
+  await closed;
+  assert.equal((await rows('SELECT revoked_at IS NOT NULL AS revoked FROM auth_sessions WHERE id = $1', [sid]))[0].revoked, true);
+  console.log('Overview reconnected, synchronized and closed its socket on logout.');
   assert.deepEqual(errors, []);
   console.log('Incident navigation, pagination, filtering and details round trip passed.');
 } finally {
