@@ -5,6 +5,7 @@ import { registerHooks } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import nodemailer from 'nodemailer';
+import { startMonitorLive, stopMonitorLive } from '../src/services/monitor-live.service.js';
 import { env } from '../src/config/env.js';
 import { closeDatabasePool, getPool } from '../src/db/index.js';
 
@@ -77,11 +78,12 @@ try {
     (SELECT count(*)::int FROM public.pgmigrations) AS migrations, NOT EXISTS (SELECT 1 FROM public.users) AS empty`);
   assert.deepEqual(identity, { name: 'wolfsense_integrated_test', port: Number(url.port), migrations: 11, empty: true });
   api = app.listen(0, '127.0.0.1');
+  startMonitorLive(api);
   await once(api, 'listening');
   vite = await createServer({
     root: fileURLToPath(new URL('../../client/', import.meta.url)), logLevel: 'error',
     server: { host: '127.0.0.1', port: 0, strictPort: true,
-      proxy: { '^/api(?:/|\\?|$)': { target: 'http://127.0.0.1:' + api.address().port } } },
+      proxy: { '^/api(?:/|\\?|$)': { ws: true, target: 'http://127.0.0.1:' + api.address().port } } },
   });
   await vite.listen();
   const origin = 'http://127.0.0.1:' + vite.httpServer.address().port;
@@ -178,7 +180,7 @@ try {
   await stopMonitorScheduler();
   await browser?.close();
   await vite?.close();
-  if (api) await new Promise((resolve) => api.close(resolve));
+  await stopMonitorLive();
   nodemailer.createTransport = originalMail;
   await closeDatabasePool();
 }

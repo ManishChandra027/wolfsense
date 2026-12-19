@@ -73,6 +73,14 @@ it('isolates owner rooms, checks revocation and closes the listener on shutdown'
   expect(server.listening).toBe(false);
 });
 
+it('bounds connections by owner and releases capacity on disconnect', async () => {
+  for (let i = 0; i < 8; i++) await once(open(token()), 'connect');
+  await once(open(token()), 'connect_error');
+  await once(open(token(randomUUID())), 'connect');
+  clients[0].disconnect();
+  await once(open(token()), 'connect');
+});
+
 it('ends a live socket at access expiry without a refresh token', async () => {
   const client = open(signAccessToken(owner, randomUUID(), { expiresIn: 2 }));
   await once(client, 'connect');

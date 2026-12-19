@@ -5,6 +5,8 @@ import { findActiveSession } from '../repositories/auth-session.repository.js';
 import { accessCookie } from '../utils/authCookies.js';
 import { verifyAccessToken } from '../utils/token.js';
 
+const maxConnections = 128;
+const maxPerOwner = 8;
 let io;
 const room = (userId) => 'owner:' + userId;
 
@@ -15,7 +17,8 @@ export function startMonitorLive(server) {
     serveClient: false,
     maxHttpBufferSize: 4096,
     connectTimeout: 10000,
-    allowRequest: (req, done) => done(null, env.AUTH_TRUSTED_ORIGINS.includes(req.headers.origin)),
+    allowRequest: (req, done) => done(null, sockets.engine.clientsCount < maxConnections &&
+      env.AUTH_TRUSTED_ORIGINS.includes(req.headers.origin)),
   });
   io = sockets;
   sockets.engine.use(cookieParser());
@@ -23,7 +26,8 @@ export function startMonitorLive(server) {
     try {
       const { userId, sessionId, expiresAt } = verifyAccessToken(socket.request.cookies[accessCookie.name]);
       const user = await findActiveSession(sessionId, userId);
-      if (io === sockets && user?.isEmailVerified && expiresAt > Date.now()) {
+      const count = socket.nsp.adapter.rooms.get(room(userId))?.size ?? 0;
+      if (io === sockets && user?.isEmailVerified && expiresAt > Date.now() && count < maxPerOwner) {
         socket.data = { userId, sessionId, expiresAt };
         return next();
       }

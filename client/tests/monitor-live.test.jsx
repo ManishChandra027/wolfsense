@@ -76,6 +76,16 @@ it('polls offline and immediately reconciles on reconnect', async () => {
   expect(overview).toHaveBeenCalledTimes(3);
 });
 
+it('does not reconnect a stale account after REST confirms a different user', async () => {
+  restoreSession.mockResolvedValue({ id: 'other', isEmailVerified: true });
+  render(<Dashboard id="owner" />);
+  socket.active = false;
+  events.get('connect_error')();
+  await advance(3000);
+  expect(restoreSession).toHaveBeenCalledOnce();
+  expect(socket.connect).toHaveBeenCalledOnce();
+});
+
 it('uses REST session restoration for server disconnects and cancels retries on unmount', async () => {
   restoreSession.mockResolvedValue({ id: 'owner', isEmailVerified: true });
   const view = render(<Dashboard id="owner" />);
