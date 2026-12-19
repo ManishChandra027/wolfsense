@@ -82,7 +82,7 @@ async function assertOverviewInteractions(page, width) {
   if (![375, 1440].includes(width)) return;
   const openMonitors = await page.getByRole('link', { name: 'Open Monitors' }).boundingBox();
   assert.ok(openMonitors.width >= 44 && openMonitors.height >= 44);
-  const disclosure = page.getByText('View response time data', { exact: true });
+  const disclosure = page.getByRole('button', { name: 'View response time data', exact: true });
   await disclosure.focus();
   assert.equal(await disclosure.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid');
   await page.keyboard.press('Enter');
