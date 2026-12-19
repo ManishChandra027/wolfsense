@@ -88,12 +88,12 @@ Keep the public page focused on implemented HTTP(S) monitoring, manual and sched
 
 ## Dashboard navigation
 
-- **Workspace** — Overview, Monitors, Incidents, Settings
-- **Future modules** — Alerts, Status Pages, Deployments, Infrastructure, Logs, Integrations, AI Assistant
+- **Workspace** — Overview, Monitors, Incidents, Alerts, Settings
+- **Future modules** — Status Pages, Deployments, Infrastructure, Logs, Integrations, AI Assistant
 
 Incident history uses aligned columns on wide screens and labeled, stacked rows on smaller screens. Pair each status with a text label. Use danger for open incidents, success for resolved incidents and neutral for cancellations. Show the closure reason separately and mark incidents from a previous target.
 
-Keep primary destinations visible. Group future modules under one native Planned modules disclosure. Open it when a planned destination is active. Use the same WolfSense brand in all layouts and expose `aria-current="page"` for the selected destination. Unfinished destinations use the shared Coming Soon card. V1 analytics live in Overview and Monitor Details. The legacy Analytics URL redirects to Overview.
+Keep primary destinations visible. Group future modules under one native Planned modules disclosure. Open it when a planned destination is active. Use the same WolfSense brand in all layouts and expose `aria-current="page"` for the selected destination. Unfinished destinations use the shared Coming Soon card. Analytics live in Overview and Monitor Details. The legacy Analytics URL redirects to Overview.
 
 Overview shows the confirmed name, range controls, compact metrics, and an availability breakdown. Use shared column headings for the wide monitor table and inline field labels when monitor rows stack. Monitor Details shows Active or Paused beside its name and places latest observed availability and manual-result feedback before performance and history. Use the common status badge and semantic outcome colors. Keep permanent deletion in the saved configuration card, away from routine actions. Reuse the overview time-range control, chart colors, UTC labels, and keyboard-accessible data tables. Let long monitor names and target URLs wrap on narrow screens.
 

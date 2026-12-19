@@ -4,7 +4,7 @@ WolfSense is a web app for checking HTTP and HTTPS endpoints. It records when a 
 
 ## About the project
 
-When an API or website becomes slow, a single request only tells you what is happening now. WolfSense keeps a short history so you can compare recent results, see when problems started, and separate results for an old URL from those for its replacement. Version 1.0.0 is intended for controlled local use.
+When an API or website becomes slow, a single request only tells you what is happening now. WolfSense keeps a short history so you can compare recent results, see when problems started, and separate results for an old URL from those for its replacement. Version 2.0.0 is for controlled local use and portfolio demonstrations.
 
 ## Features
 
@@ -12,15 +12,17 @@ When an API or website becomes slow, a single request only tells you what is hap
 - Create, edit, pause, resume, and delete monitors for public HTTP(S) endpoints.
 - Run manual checks or schedule checks at a fixed interval. Both modes default to off.
 - View uptime and response-time charts and filter up to 30 days of history by outcome, source, or target revision.
+- Follow incident history by monitor and status. Opt in to downtime and recovery emails at your verified account address.
+- See live dashboard changes over Socket.IO. The dashboard reads updated statistics through REST and falls back to minute polling when disconnected.
 - Use the dashboard in light, dark, or system theme.
 
 ## Screenshots
 
-The Overview below uses synthetic observations from a local test database.
+These views use synthetic data from a local test database.
 
-![WolfSense Overview with uptime, response time, and monitor status](docs/images/overview.png)
+![WolfSense incident history with status filters](docs/images/incidents.png)
 
-[Public landing page](docs/images/landing.png)
+[Alert preferences](docs/images/alerts.png) · [Public landing page](docs/images/landing.png)
 
 ## Tech stack
 
@@ -28,8 +30,8 @@ The Overview below uses synthetic observations from a local test database.
 | --- | --- |
 | Client | React and React Router for the dashboard and forms. Redux Toolkit holds the confirmed account state, Tailwind styles the interface, and Recharts renders time series. |
 | API | Node.js and Express keep HTTP handling and business logic in one process. Zod validates inputs, and Pino records structured request logs. |
-| Data | PostgreSQL stores accounts, sessions, schedules, and observations. Parameterized SQL makes ownership checks and transactions explicit. node-pg-migrate tracks schema changes. |
-| Authentication | Argon2id hashes passwords. HttpOnly cookies carry session credentials, and Nodemailer sends verification and recovery codes. |
+| Data | PostgreSQL stores accounts, sessions, schedules, observations, incidents and preferences. Parameterized SQL makes ownership checks and transactions explicit. node-pg-migrate tracks schema changes. |
+| Authentication | Argon2id hashes passwords. HttpOnly cookies carry session credentials, and Nodemailer sends account and incident messages. |
 | Testing | Vitest, Testing Library, and Supertest cover isolated behavior. Live scripts use disposable PostgreSQL and Chromium. |
 
 ## Architecture
@@ -43,10 +45,18 @@ flowchart LR
     API --> Engine[Shared check engine]
     Scheduler --> Engine
     Engine --> Target[Public HTTP or HTTPS endpoint]
-    Engine --> API
+    Engine -->|Check result| API
+    API -->|After commit| Live[Socket.IO]
+    Live -->|Monitor ID| Browser
 ```
 
 Manual and scheduled checks use the same execution rules. The scheduler saves its next due time in PostgreSQL. Each observation records the current target revision so a URL change starts a separate statistics history. [Architecture notes](docs/architecture.md)
+
+### Incident lifecycle
+
+Two consecutive failed scheduled checks open an incident dated to the first failure. The next eligible scheduled UP check resolves it. Pausing a monitor or changing its URL cancels the incident. Manual checks and unknown results cannot open or resolve incidents. Only committed openings and recoveries can trigger email.
+
+The verified dashboard uses one WebSocket per tab. A private room receives a monitor ID, then the browser refetches the affected view through REST. Reconnection also refreshes the view. [WebSocket and proxy setup](docs/setup.md#dashboard-websocket)
 
 ## Project structure
 
@@ -60,7 +70,7 @@ docs/               API, database, design, and deployment notes
 
 ## Getting started
 
-Use Node.js 24 or 26 and npm, PostgreSQL with the `psql` command-line tools, and a current browser with Web Locks support. The local setup was verified with Node.js 24 and PostgreSQL 18.
+Use Node.js 24.15+ on the 24.x line or Node.js 26 and npm, PostgreSQL with the `psql` command-line tools, and a current browser with Web Locks support. The local setup was verified with Node.js 24.22.1 and PostgreSQL 18.
 
 ### 1. Create the database
 
@@ -118,7 +128,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173). Vite forwards API requests to Express on port 5000. The direct API endpoints `http://localhost:5000/api/v1/health` and `/api/v1/ready` report liveness and database connectivity. Migrations are a separate step. `npm run migrate:down` rolls back the latest migration and can remove data. [Database setup and rollback](docs/database.md)
+Open [localhost:5173](http://localhost:5173). Vite forwards API requests and WebSocket upgrades to Express on port 5000. The direct API endpoints `http://localhost:5000/api/v1/health` and `/api/v1/ready` report liveness and database connectivity. Apply all eleven migrations before use. Upgrading from V1 adds incidents and an account preference that defaults to off. `npm run migrate:down` rolls back the latest migration and can remove data. [Database setup and rollback](docs/database.md)
 
 ## Environment variables
 
@@ -133,6 +143,7 @@ Set these in `server/.env` or the server process environment. Process values tak
 | `AUTH_TRUSTED_ORIGINS` | Optional locally. Production requires a comma-separated list of exact HTTPS origins without trailing slashes. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` | Supply together with the rest of the SMTP settings. Use `false` for required STARTTLS or `true` for implicit TLS. |
 | `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Provider login, sensitive password, and authorized sender. All SMTP settings are required in production. |
+| `INCIDENT_EMAIL_ALERTS_ENABLED` | Defaults to `false`. Local delivery requires SMTP, a verified owner and opt-in under Alerts. Production delivery is blocked. [Test configuration](docs/setup.md#local-incident-email-alerts) |
 | `MONITOR_EXECUTION_ENABLED` | Defaults to `false`. Enables manual checks and history cleanup. |
 | `MONITOR_SCHEDULER_ENABLED` | Defaults to `false`. Scheduled checks also require execution to be enabled. |
 | `MONITOR_PRODUCTION_EGRESS_CONFIRMED` | Defaults to `false`. Required for production execution after independent network verification. This operator setting cannot check the network. |
@@ -145,16 +156,19 @@ The JSON REST API uses `/api/v1`. Authenticated endpoints use cookies. Account a
 
 ## Testing
 
-Run `npm test` from `server/`. From `client/`, run `npm test`, `npm run lint`, and `npm run build`. Use `npm run preview` to inspect the static build. Preview does not forward API requests.
+Install both packages first. Socket integration tests use the client dependency. Run `npm test` from `server/`. From `client/`, run `npm test`, `npm run lint`, and `npm run build`. Use `npm run preview` to inspect the static build. Preview does not forward API requests.
+
+On slower machines, run `npm test -- --maxWorkers=3 --testTimeout=20000` to give the HTTP rate-limit checks more time.
 
 Live suites require their own fresh PostgreSQL databases. Browser suites also use Chromium. [Live test setup](docs/setup.md#live-tests) · [Release verification](CHANGELOG.md)
 
 ## Known limitations
 
+- Live delivery runs in one process with no event replay. Email is best effort and can be lost on shutdown, saturation or SMTP errors. SMTP acceptance does not guarantee inbox delivery. Production Nginx and WSS have not been verified.
 - Checks and request limits run in one process. Scheduled checks can slip under load. Uptime is an estimate based on recorded samples.
 - Email verification and password recovery require SMTP. The release checks use fake mail. Real inbox delivery remains unverified.
 - Public deployment requires HTTPS, a reviewed proxy, isolated outbound networking, and an operational backup plan. [Deployment checklist](docs/deployment-readiness.md)
 
 ## Future improvements
 
-The next engineering milestone is to evaluate durable background jobs and retries. Alerts, incidents, and public status pages can build on reliable observation delivery.
+Docker and deployment are the next milestone. Durable retries and distributed coordination remain future work.

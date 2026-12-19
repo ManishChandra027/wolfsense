@@ -16,6 +16,7 @@ WolfSense uses one PostgreSQL database. Application queries use the `pg` pool an
 | `1796553879572_create-monitor-checks.js` | Adds target revisions, check history, and revision-aware indexes. |
 | `1796572606087_add-monitor-scheduling.js` | Adds persistent due times, the active schedule constraint, and due/expiration indexes. |
 | `1797638400000_create-incidents.js` | Adds incident history and enforces one open incident per monitor. |
+| `1797724800000_add-incident-email-preference.js` | Adds the default-off incident email preference to users. |
 
 ## Tables and constraints
 

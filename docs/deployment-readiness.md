@@ -1,6 +1,6 @@
 # Deployment readiness
 
-Version 1.0.0 is a code release for controlled local use. Public hosting has separate requirements. Leave production check execution off until the actual hosting environment has passed the network verification below.
+Version 2.0.0 is a code release for controlled local use. Production Nginx and WSS remain unverified. Socket updates require a single process. Production incident email remains disabled. Leave production check execution off until the actual hosting environment has passed the network verification below.
 
 ## Edge, sessions, and traffic
 

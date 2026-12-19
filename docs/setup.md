@@ -48,7 +48,11 @@ Use a disposable loopback PostgreSQL instance and a fresh database per script. E
 | `monitor-scheduler.live.js` | `monitor_scheduler_test` | `SCHEDULER_TEST_PORT` | Empty, execution and scheduler on |
 | `monitor-stats.live.js` | `monitor_stats_test` | `STATS_TEST_PORT` | Migrated |
 | `monitor-history.live.js` | `history_test` | `HISTORY_TEST_PORT` | Migrated, execution on |
-| `account-settings.live.js` | `settings_test` | `SETTINGS_TEST_PORT` | Migrated |
+| `account-settings.live.js` | `settings_test` | `SETTINGS_TEST_PORT` | Migrated, fake mail |
+| `incidents.live.js` | `incidents_test` | `INCIDENTS_TEST_PORT` | Empty, V1 upgrade and rollback |
+| `incident-lifecycle.live.js` | `incidents_test` | `INCIDENTS_TEST_PORT` | Fresh migrated database, simulated mail |
+| `incident-read.live.js` | `incident_read_test` | `INCIDENT_READ_TEST_PORT` | Migrated, global alerts off |
+| `incident-browser.live.js` | `incident_browser_test` | `INCIDENT_BROWSER_TEST_PORT` | Migrated, Chromium |
 | `integrated-browser.live.js` | `integrated_test` | `INTEGRATED_TEST_PORT` | Migrated, fake mail, execution and scheduler on |
 | `client/tests/dashboard.live.js` | `overview_test` | `OVERVIEW_TEST_PORT` | Migrated |
 | `client/tests/monitor-details.live.js` | `details_test` | `DETAILS_TEST_PORT` | Migrated, execution on |
@@ -64,7 +68,7 @@ Leave `INCIDENT_EMAIL_ALERTS_ENABLED=false` (the default) outside controlled tes
 
 1. Configure the existing SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, SMTP_FROM and distinct OTP_HMAC_SECRET settings with a TLS-capable test inbox. Use a harmless monitor name since it appears in both email bodies.
 2. Enable local monitor execution and scheduling, set `INCIDENT_EMAIL_ALERTS_ENABLED=true` and restart. Use an approved public test endpoint you control. Let two consecutive scheduled checks fail, then restore it for a successful scheduled check. Check the test inbox for downtime and recovery messages with UTC times. Disable alerts and restart afterward.
-3. For offline verification, run `npm test -- --maxWorkers=3` from server. The disposable incident lifecycle test also replaces Nodemailer with a failing test transport.
+3. For offline verification, run `npm test -- --maxWorkers=3` from server. The disposable incident lifecycle test also simulates successful downtime and recovery deliveries followed by a transport failure.
 
 Only committed openings and recoveries trigger attempts. Manual, UNKNOWN, duplicate, discarded and repeated observations, cancellations and startup history produce no alerts. After commit, WolfSense looks up the incident, monitor and verified owner and saved opt-in again. Disabling alerts cannot cancel SMTP work already in progress. Up to three lookups and deliveries run concurrently per process with no waiting queue. Shutdown stops admission and drains within the existing ten-second deadline.
 
