@@ -33,14 +33,14 @@ export async function evaluateIncident(client, check) {
 
   // Fixed-width UTC strings preserve PostgreSQL microseconds.
   if (open) {
-    if (checkedAt > incident.boundary) await resolveIncident(client, monitorId, targetRevision, checkedAt);
+    if (checkedAt > incident.boundary) return resolveIncident(client, monitorId, targetRevision, checkedAt);
     return;
   }
 
   if (streak.some((row) => row.outcome !== 'DOWN')) return;
   const startedAt = streak.at(-1).checkedAt;
   if (incident && startedAt <= incident.boundary) return;
-  await openIncident(client, monitorId, targetRevision, startedAt);
+  return openIncident(client, monitorId, targetRevision, startedAt);
 }
 
 export async function cancelForMonitorUpdate(client, previous, monitor) {

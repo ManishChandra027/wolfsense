@@ -4,8 +4,12 @@ import { monitorCheckFailures } from '../src/config/monitor.js';
 import { logger } from '../src/config/logger.js';
 import { getPool } from '../src/db/index.js';
 import { findOwnerMonitorCheckSnapshot, updateOwnerMonitor } from '../src/repositories/monitor.repository.js';
+import { notifyIncident } from '../src/services/incident-email.service.js';
+import { evaluateIncident } from '../src/services/incident.service.js';
 import { recordMonitorCheck } from '../src/services/monitor-check.service.js';
 
+vi.mock('../src/services/incident-email.service.js', () => ({ notifyIncident: vi.fn() }));
+vi.mock('../src/services/incident.service.js', () => ({ evaluateIncident: vi.fn() }));
 vi.mock('../src/db/index.js', () => ({ getPool: vi.fn() }));
 vi.mock('../src/config/logger.js', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
@@ -179,4 +183,17 @@ it('keeps target details, rejected result fields, and database diagnostics out o
   } finally {
     for (const log of consoleLogs) log.mockRestore();
   }
+});
+
+it.each(['OPEN', 'RESOLVED'])('admits %s only after commit and client release', async (status) => {
+  const transition = { id: randomUUID(), status };
+  evaluateIncident.mockResolvedValue(transition);
+  const save = () => recordMonitorCheck(snapshot, up, 'SCHEDULED', attemptId);
+  useDatabase({ rejectAt: 'COMMIT' });
+  await expect(save()).rejects.toMatchObject({ code: 'MONITOR_CHECK_PERSISTENCE_FAILED' });
+  expect(notifyIncident).not.toHaveBeenCalled();
+  useDatabase();
+  await expect(save()).resolves.toEqual({ status: 'stored', check: row });
+  expect(notifyIncident).toHaveBeenCalledExactlyOnceWith(transition);
+  expect(release.mock.invocationCallOrder.at(-1)).toBeLessThan(notifyIncident.mock.invocationCallOrder[0]);
 });

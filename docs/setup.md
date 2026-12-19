@@ -57,3 +57,15 @@ Use a disposable loopback PostgreSQL instance and a fresh database per script. E
 For fake mail, use `SMTP_HOST=smtp.example.test`, set the rest of the SMTP group to disposable placeholders, and generate a separate fake OTP key. The relevant tests substitute a mail transport. The live monitor checks use controlled fixtures for DNS or execution where needed.
 
 For browser suites, install `playwright-core` in a separate tooling directory and point `WOLFSENSE_BROWSER_MODULE` at its absolute module entry path. Point `WOLFSENSE_BROWSER_EXECUTABLE` at a local Chromium executable. Run each script with Node, for example `node client/tests/ui-refinement.live.js`. Optionally set `WOLFSENSE_UI_SCREENSHOTS` to save fixture captures. For the transport-only run use `npm test -- tests/health-check.test.js tests/health-check-transport.test.js` from `server/`.
+
+## Local incident email alerts
+
+Leave `INCIDENT_EMAIL_ALERTS_ENABLED=false` (the default) outside controlled testing. Production skips delivery even with the flag enabled. Until account preferences exist, use an isolated local database with a consenting, verified test owner. Set `INCIDENT_EMAIL_TEST_OWNER_ID` to that user's UUID. Without a match, no mail is sent.
+
+1. Configure the existing SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, SMTP_FROM and distinct OTP_HMAC_SECRET settings with a TLS-capable test inbox. Use a harmless monitor name since it appears in both email bodies.
+2. Enable local monitor execution and scheduling, set `INCIDENT_EMAIL_ALERTS_ENABLED=true` and restart. Use an approved public test endpoint you control. Let two consecutive scheduled checks fail, then restore it for a successful scheduled check. Check the test inbox for downtime and recovery messages with UTC times. Disable alerts and restart afterward.
+3. For offline verification, run `npm test -- --maxWorkers=3` from server. The disposable incident lifecycle test also replaces Nodemailer with a failing test transport.
+
+Only committed openings and recoveries trigger attempts. Manual, UNKNOWN, duplicate, discarded and repeated observations, cancellations and startup history produce no alerts. After commit, WolfSense looks up the incident, monitor and verified owner again. Up to three lookups and deliveries run concurrently per process with no waiting queue. Shutdown stops admission and drains within the existing ten-second deadline.
+
+Delivery is best effort. Process termination, full capacity, missing configuration, database or SMTP errors and ambiguous commit or SMTP acceptance can lose alerts. There are no retries or replay. SMTP acceptance does not guarantee inbox delivery, ordering or exactly-once delivery.

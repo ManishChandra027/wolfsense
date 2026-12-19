@@ -5,6 +5,7 @@ import { closeDatabasePool, verifyDatabaseConnection } from './db/index.js';
 import { stopMonitorExecutions } from './services/monitor-execution.service.js';
 import { startMonitorScheduler, stopMonitorScheduler } from './services/monitor-scheduler.service.js';
 import { startMonitorRetention, stopMonitorRetention } from './services/monitor-retention.service.js';
+import { stopIncidentEmails } from './services/incident-email.service.js';
 import { drainPasswordResetDeliveries } from './services/password-reset.service.js';
 
 const shutdownTimeoutMs = 10_000;
@@ -14,6 +15,7 @@ let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  const emails = stopIncidentEmails();
   const scheduler = stopMonitorScheduler();
   const checks = stopMonitorExecutions();
   const retention = env.MONITOR_SCHEDULER_ENABLED ? undefined : stopMonitorRetention();
@@ -35,7 +37,7 @@ async function shutdown() {
   }
 
   try {
-    await Promise.all([scheduler, checks, retention, drainPasswordResetDeliveries()]);
+    await Promise.all([emails, scheduler, checks, retention, drainPasswordResetDeliveries()]);
     await closeDatabasePool();
   } catch {
     logger.error({ event: 'shutdown_failed', resource: 'database' }, 'Could not close the PostgreSQL connection pool');

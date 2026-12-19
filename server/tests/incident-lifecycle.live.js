@@ -1,4 +1,7 @@
 // Use an empty, migrated wolfsense_incidents_test database. No network checks run.
+import nodemailer from 'nodemailer';
+import { stopIncidentEmails } from '../src/services/incident-email.service.js';
+import { findIncidentEmail } from '../src/repositories/incident.repository.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -45,6 +48,15 @@ async function run() {
     VALUES ('incident@example.test', 'Incident Test', 'fixture', now()) RETURNING id
   ) INSERT INTO monitors (user_id, name, target_url)
     SELECT id, 'Fixture', 'https://8.8.8.8/' FROM owner RETURNING user_id AS "userId", id`);
+  const messages = [];
+  nodemailer.createTransport = () => ({
+    async sendMail(mail) {
+      messages.push(mail);
+      throw new Error('Simulated SMTP failure');
+    },
+  });
+  Object.assign(env, { INCIDENT_EMAIL_ALERTS_ENABLED: true, INCIDENT_EMAIL_TEST_OWNER_ID: userId,
+    SMTP_HOST: 'smtp.invalid' });
   const snapshot = () => findOwnerMonitorCheckSnapshot(userId, id);
   const edit = (changes) => updateMonitor(userId, id, changes);
   let target = await snapshot();
@@ -69,6 +81,8 @@ async function run() {
   assert.deepEqual(await rows(`SELECT status, started_at = $1 AS exact FROM incidents`, [first]),
     [{ status: 'OPEN', exact: true }]);
   const opened = await incidents();
+  const incidentId = opened[0].id;
+  assert.equal(await findIncidentEmail(incidentId, randomUUID()), undefined);
   await save(down, 11);
   await save(unknown, 12);
   await save(up, 11.5);
@@ -99,6 +113,14 @@ async function run() {
   await rejectIncidentWrite(() => edit({ isActive: false }), '23514');
   assert.equal((await snapshot()).isActive, true);
   await edit({ isActive: false });
+  await stopIncidentEmails();
+  assert.deepEqual(messages.map((mail) => mail.subject), [
+    'WolfSense | Downtime detected', 'WolfSense | Website recovered', 'WolfSense | Downtime detected',
+  ]);
+  assert.ok(messages.every((mail) => mail.to.address === 'incident@example.test'));
+  await db.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [userId]);
+  assert.equal(await findIncidentEmail(incidentId, userId), undefined);
+  await db.query('UPDATE users SET email_verified_at = now() WHERE id = $1', [userId]);
   const cancelled = await incidents();
   assert.equal(cancelled[1].end_reason, 'MONITOR_PAUSED');
   assert.equal((await recordMonitorCheck(target, { ...up, checkedAt: time(19) }, 'SCHEDULED', randomUUID())).reason,
@@ -128,6 +150,7 @@ async function run() {
   assert.equal((await incidents())[3].end_reason, raced.status === 'stored' ? 'RECOVERED' : 'MONITOR_PAUSED');
   assert.equal((await snapshot()).isActive, false);
   await deleteMonitor(userId, id);
+  assert.equal(await findIncidentEmail(incidentId, userId), undefined);
   assert.deepEqual(await incidents(), []);
   console.log('Incident lifecycle, restart, rollback, concurrent pause and cascade passed.');
 }

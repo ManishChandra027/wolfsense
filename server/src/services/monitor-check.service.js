@@ -6,6 +6,7 @@ import { findOwnerMonitorCheckSnapshot } from '../repositories/monitor.repositor
 import { ApiError } from '../utils/ApiError.js';
 import { encodeHistoryCursor } from '../utils/monitorHistoryCursor.js';
 import { monitorRetentionReady } from './monitor-retention.service.js';
+import { notifyIncident } from './incident-email.service.js';
 import { evaluateIncident } from './incident.service.js';
 
 export async function listMonitorChecks(userId, monitorId, options) {
@@ -65,8 +66,10 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId) {
   }
 
   const { id, userId, targetRevision, targetUrl } = expected.data;
+  let transition;
+  let resultAfterCommit;
   try {
-    return await withTransaction(async (client) => {
+    resultAfterCommit = await withTransaction(async (client) => {
       const current = await findOwnerMonitorCheckSnapshot(userId, id, client);
       if (!current) return discarded('MONITOR_NOT_FOUND');
       if (current.targetRevision !== targetRevision || current.targetUrl !== targetUrl) {
@@ -79,10 +82,12 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId) {
         id: attemptId, monitorId: id, targetRevision, source, result: observation.data,
       });
       if (!check) return discarded('DUPLICATE_ATTEMPT');
-      if (source === 'SCHEDULED') await evaluateIncident(client, check);
+      if (source === 'SCHEDULED') transition = await evaluateIncident(client, check);
       return { status: 'stored', check };
     });
   } catch {
     throw new ApiError(500, 'The monitor check could not be stored.', 'MONITOR_CHECK_PERSISTENCE_FAILED');
   }
+  if (transition) notifyIncident(transition);
+  return resultAfterCommit;
 }

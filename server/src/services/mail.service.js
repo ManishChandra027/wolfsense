@@ -88,3 +88,35 @@ export function sendPasswordChangedEmail(to) {
     html: `<h1>WolfSense password changed</h1><p>${changed}</p><p>${unrequested}</p>`,
   });
 }
+
+function utc(date) {
+  return date.toISOString().replace('T', ' ').replace('Z', ' UTC');
+}
+
+function sendIncidentEmail(to, subject, lines) {
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const paragraphs = lines.map((line) => '<p>' + line.replace(/[&<>"']/g, (c) => entities[c]) + '</p>');
+  return sendMail({
+    to, subject,
+    text: ['WolfSense', ...lines].join('\n\n'),
+    html: '<div style="font-family:Arial,sans-serif"><strong>WolfSense</strong>' + paragraphs.join('') + '</div>',
+  });
+}
+
+export function sendDowntimeEmail({ email, name, startedAt }) {
+  return sendIncidentEmail(email, 'WolfSense | Downtime detected', [
+    'Monitor: ' + name,
+    'Consecutive scheduled checks failed. WolfSense opened an incident.',
+    'Started: ' + utc(startedAt),
+  ]);
+}
+
+export function sendRecoveryEmail({ email, name, startedAt, endedAt }) {
+  return sendIncidentEmail(email, 'WolfSense | Website recovered', [
+    'Monitor: ' + name,
+    'Your website is back up. WolfSense resolved the incident.',
+    'Started: ' + utc(startedAt),
+    'Recovered: ' + utc(endedAt),
+    'Observed duration: ' + ((endedAt - startedAt) / 1000) + ' seconds',
+  ]);
+}

@@ -48,20 +48,22 @@ export async function recentScheduledChecks(client, monitorId, targetRevision, l
 }
 
 export async function openIncident(client, monitorId, targetRevision, startedAt) {
-  await client.query(
+  const { rows } = await client.query(
     `INSERT INTO public.incidents (monitor_id, target_revision, status, started_at)
-     VALUES ($1, $2, 'OPEN', $3)`,
+     VALUES ($1, $2, 'OPEN', $3) RETURNING id, status`,
     [monitorId, targetRevision, startedAt],
   );
+  return rows[0];
 }
 
 export async function resolveIncident(client, monitorId, targetRevision, checkedAt) {
-  await client.query(
+  const { rows } = await client.query(
     `UPDATE public.incidents SET status = 'RESOLVED', end_reason = 'RECOVERED',
        ended_at = $3, updated_at = clock_timestamp()
-     WHERE monitor_id = $1 AND target_revision = $2 AND status = 'OPEN'`,
+     WHERE monitor_id = $1 AND target_revision = $2 AND status = 'OPEN' RETURNING id, status`,
     [monitorId, targetRevision, checkedAt],
   );
+  return rows[0];
 }
 
 export async function cancelIncident(client, monitorId, reason) {
@@ -76,4 +78,16 @@ export async function cancelIncident(client, monitorId, reason) {
      WHERE monitor_id = $1 AND status = 'OPEN'`,
     [monitorId, reason],
   );
+}
+
+export async function findIncidentEmail(id, ownerId) {
+  const { rows } = await getPool().query(
+    `SELECT u.email, m.name, i.started_at AS "startedAt", i.ended_at AS "endedAt"
+     FROM public.incidents i
+     JOIN public.monitors m ON m.id = i.monitor_id
+     JOIN public.users u ON u.id = m.user_id
+     WHERE i.id = $1 AND u.id = $2 AND u.email_verified_at IS NOT NULL`,
+    [id, ownerId],
+  );
+  return rows[0];
 }

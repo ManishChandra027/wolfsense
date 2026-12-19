@@ -16,6 +16,8 @@ function isHttpOrigin(value) {
 
 const envSchema = baseEnvSchema.extend({
   ACCESS_TOKEN_SECRET: secretSchema,
+  INCIDENT_EMAIL_ALERTS_ENABLED: monitoringFlag,
+  INCIDENT_EMAIL_TEST_OWNER_ID: z.uuid().optional(),
   MONITOR_EXECUTION_ENABLED: monitoringFlag,
   MONITOR_SCHEDULER_ENABLED: monitoringFlag,
   MONITOR_PRODUCTION_EGRESS_CONFIRMED: monitoringFlag,
