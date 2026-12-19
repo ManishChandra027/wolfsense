@@ -115,7 +115,7 @@ async function browserChecks(owner, other) {
         const appearance = page.getByRole('region', { name: 'Appearance' });
         await appearance.getByText(colorScheme === 'dark' ? 'Light' : 'Dark', { exact: true }).click();
         assert.equal(await page.locator('html').getAttribute('data-theme'), colorScheme === 'dark' ? 'light' : 'dark');
-        assert.ok(await page.getByRole('banner').getByRole('radio', { name: colorScheme === 'dark' ? 'Light' : 'Dark' }).isChecked());
+        assert.ok(await appearance.getByRole('radio', { name: colorScheme === 'dark' ? 'Light' : 'Dark' }).isChecked());
         if (width === 1440) {
           stage = 'browser account switching, profile synchronization and password revocation';
           const sibling = await context.newPage();

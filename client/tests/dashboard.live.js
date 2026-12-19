@@ -88,7 +88,7 @@ try {
       await page.goto(origin + '/dashboard');
       await page.getByRole('link', { name: 'Checkout API' }).waitFor();
       await page.locator('.recharts-line-dot').first().waitFor({ state: 'attached' });
-      const latency = page.locator('dt').filter({ hasText: 'Average response time' }).locator('..');
+      const latency = page.locator('dl[aria-label="Monitoring summary"] dt').filter({ hasText: 'Average response time' }).locator('..');
       await latency.getByText('0 ms', { exact: true }).waitFor();
       assert.equal(await page.getByText('888 ms', { exact: true }).count(), 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

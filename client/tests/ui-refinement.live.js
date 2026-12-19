@@ -219,7 +219,7 @@ try {
         const theme = page.getByRole('region', { name: 'Appearance' });
         await theme.getByText(opposite, { exact: true }).click();
         assert.equal(await page.locator('html').getAttribute('data-theme'), opposite.toLowerCase());
-        assert.ok(await page.getByRole('banner').getByRole('radio', { name: opposite }).isChecked());
+        assert.ok(await theme.getByRole('radio', { name: opposite }).isChecked());
         await theme.getByText('System', { exact: true }).click();
         assert.equal(await page.locator('html').getAttribute('data-theme'), colorScheme);
         if (width === 375) {
