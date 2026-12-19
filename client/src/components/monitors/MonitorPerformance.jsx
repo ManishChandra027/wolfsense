@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { formatLocalDateTime } from '../../lib/dateTime.js';
 import { formatCount, formatMetric } from '../../lib/dashboardDisplay.js';
-import { monitorFailureLabels } from '../../lib/monitorDisplay.js';
+import { monitorFailureLabel } from '../../lib/monitorDisplay.js';
 import StatsControls from '../charts/StatsControls.jsx';
 import Card from '../common/Card.jsx';
 import Loader from '../common/Loader.jsx';
@@ -26,7 +26,7 @@ export function LatestObservation({ monitor }) {
             <div><dt className="font-medium">HTTP status</dt><dd className="tabular-nums">{latestStatusCode ?? '—'}</dd></div>
             <div><dt className="font-medium">Response time</dt><dd className="tabular-nums">{formatMetric(latestResponseTimeMs, ' ms')}</dd></div>
           </dl>
-          {latestFailureCode && <p className="text-sm text-secondary-foreground">{monitorFailureLabels[latestFailureCode]}</p>}
+          {latestFailureCode && <p className="text-sm text-secondary-foreground">{monitorFailureLabel(latestFailureCode)}</p>}
           <p className="text-sm text-secondary-foreground">Latest retained check for the current target across all time ranges.</p>
         </>
       ) : <p className="text-sm text-secondary-foreground">No retained checks for the current target yet.</p>}
@@ -50,6 +50,7 @@ export default function MonitorPerformance({ stats, range, setRange, mismatch, r
     <section className="grid min-w-0 gap-3" aria-labelledby="monitor-performance-title">
       <h2 id="monitor-performance-title" className="text-lg font-semibold">Performance</h2>
       <StatsControls {...{ range, setRange, loading, waiting, failure, reload }} label=" statistics" />
+      {stats.warning && <p role="status" className="text-sm text-secondary-foreground">{stats.warning}</p>}
       {loading && <Loader label="Loading monitor statistics" />}
       {mismatch && <Card compact role="status">The saved configuration and statistics disagree. Refresh statistics to reload both snapshots.</Card>}
       {data && !mismatch && (

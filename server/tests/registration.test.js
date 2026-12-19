@@ -80,7 +80,7 @@ describe('POST /api/v1/auth/register', () => {
     ['invalid email', { ...credentials, email: 'invalid-email-marker' }, 'email'],
     ['oversized email', { ...credentials, email: `${'a'.repeat(245)}@example.test` }, 'email'],
     ['missing password', { fullName: credentials.fullName, email: credentials.email }, 'password'],
-    ['short password', { ...credentials, password: 'too-short' }, 'password'],
+    ['short password', { ...credentials, password: '1234567' }, 'password'],
     ['oversized password', { ...credentials, password: '🐺'.repeat(129) }, 'password'],
     ['invalid Unicode password', { ...credentials, password: 'invalid-password-\uD800' }, 'password'],
     ['non-object body', [], 'body'],

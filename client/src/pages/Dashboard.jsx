@@ -18,7 +18,7 @@ const PerformanceCharts = lazy(() => import('../components/charts/PerformanceCha
 function Overview({ user }) {
   const [range, setRange] = useState('24h');
   const read = useCallback((signal) => getDashboardStats(user.id, range, signal), [user.id, range]);
-  const { data, failure, loading, reload, waiting } = useMonitorData(read, { respectRetryAfter: true, autoRefresh: true });
+  const { data, failure, loading, reload, waiting, warning } = useMonitorData(read, { respectRetryAfter: true, autoRefresh: true });
 
   return (
     <section className="grid min-w-0 gap-4 sm:gap-5">
@@ -31,6 +31,7 @@ function Overview({ user }) {
           className="inline-flex min-h-11 items-center rounded-md border border-control-border px-3 text-sm font-medium hover:bg-control-hover">Open Monitors</Link>
       </header>
       <StatsControls {...{ range, setRange, loading, failure, reload, waiting }} />
+      {warning && <p role="status" className="text-sm text-secondary-foreground">{warning}</p>}
       {loading && <Loader label="Loading monitoring statistics" />}
       {data && (
         <>

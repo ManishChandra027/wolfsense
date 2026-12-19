@@ -200,6 +200,6 @@ it.each(['OPEN', 'RESOLVED'])('admits %s only after commit and client release', 
   await expect(save()).resolves.toEqual({ status: 'stored', check: row });
   expect(monitorUpdated).toHaveBeenCalledExactlyOnceWith(snapshot.userId, snapshot.id);
   expect(release.mock.invocationCallOrder.at(-1)).toBeLessThan(monitorUpdated.mock.invocationCallOrder[0]);
-  expect(notifyIncident).toHaveBeenCalledExactlyOnceWith(transition);
+  expect(notifyIncident).toHaveBeenCalledExactlyOnceWith(transition, row);
   expect(release.mock.invocationCallOrder.at(-1)).toBeLessThan(notifyIncident.mock.invocationCallOrder[0]);
 });

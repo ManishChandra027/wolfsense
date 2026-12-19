@@ -1,11 +1,10 @@
 import { z } from 'zod';
-import { dashboardRanges, isStoredCheck, storedCheckFields } from './monitorStats.validation.js';
+import { dashboardRanges, storedCheckFields } from './monitorStats.validation.js';
 
 const exactUtc = z.iso.datetime({ precision: 6 });
 const historyPage = z.strictObject({
   targetRevision: z.int32().positive(),
-  checks: z.array(z.strictObject({ ...storedCheckFields, checkedAt: exactUtc, source: z.enum(['MANUAL', 'SCHEDULED']) })
-    .refine(isStoredCheck)).max(50),
+  checks: z.array(z.strictObject({ ...storedCheckFields, checkedAt: exactUtc, source: z.enum(['MANUAL', 'SCHEDULED']) })).max(50),
   pagination: z.strictObject({
     limit: z.int().min(1).max(50),
     hasMore: z.boolean(),

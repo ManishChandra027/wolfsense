@@ -58,8 +58,11 @@ beforeEach(() => {
   api.defaults.adapter = async (config) => {
     const data = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
     calls.push({ method: config.method, url: config.url, params: config.params, data, csrf: config.headers.get('X-CSRF-Protection') });
+    if (config.method === 'get' && config.url.startsWith(path) && config.headers.get('X-WolfSense-Account') !== cookieUser.id) {
+      reject(config, 409, 'SESSION_CHANGED', 'Your session changed.');
+    }
     const response = config.url === '/auth/me' ? envelope({ user: cookieUser }) : await handle(config, data);
-    return { data: response, config, headers: {}, status: 200 };
+    return { data: response, config, headers: { 'X-WolfSense-Account': cookieUser.id }, status: 200 };
   };
 });
 
@@ -129,13 +132,12 @@ it('discards stale filter and previous-account results', async () => {
   expect(await screen.findByText('No monitors on this page.')).toBeVisible();
 });
 
-it('does not dispatch under changed shared cookies, even before Redux learns of the new account', async () => {
+it('reconciles changed shared cookies before accepting a monitor list', async () => {
   cookieUser = other;
   handle = () => list([second]);
   open();
   await screen.findByRole('link', { name: 'Second API' });
-  expect(calls.filter((call) => call.url === '/auth/me')).toHaveLength(2);
-  expect(recorded()).toHaveLength(1);
+  expect(calls.map(({ url }) => url)).toEqual([path, '/auth/me', path]);
   expect(store.getState().auth.user.id).toBe(other.id);
 });
 
@@ -307,6 +309,7 @@ it('does not offer Check Now for a paused monitor', async () => {
 
 it.each([
   ['DOWN', { statusCode: 500, failureCode: 'HTTP_STATUS_ERROR' }, /unsuccessful HTTP status/],
+  ['DOWN', { statusCode: 503, failureCode: 'EDGE_FAILURE' }, /No additional details/],
   ['UNKNOWN', { statusCode: null, responseTimeMs: null, failureCode: 'DNS_UNAVAILABLE' }, /DNS was temporarily unavailable/],
 ])('renders a stored %s separately from configuration state', async (outcome, changes, reason) => {
   handle = (config, data) => config.method === 'post'

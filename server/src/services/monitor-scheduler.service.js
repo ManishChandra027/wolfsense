@@ -12,6 +12,15 @@ import {
 
 let scheduler;
 
+export function getSchedulerStatus() {
+  if (!scheduler || scheduler.signal.aborted) return 'unavailable';
+  const { lastPollAt, startedAt } = scheduler;
+  // A stalled poll must not leave an old success visible indefinitely.
+  if (performance.now() - (lastPollAt ?? startedAt) > 3 * monitorPolicy.scheduler.pollMs) return 'unavailable';
+  if (lastPollAt === undefined) return 'unknown';
+  return lastPollAt !== null && monitorRetentionReady() ? 'available' : 'unavailable';
+}
+
 async function executeScheduledCheck(monitorId, signal) {
   let failureEvent = 'scheduler_reservation_failed';
   try {
@@ -41,9 +50,15 @@ async function poll(state) {
   }
   if (signal.aborted) return;
   await runMonitorRetentionIfDue();
-  if (signal.aborted || !monitorRetentionReady() || availableMonitorSlots('SCHEDULED') <= 0) return;
+  if (signal.aborted) return;
+  if (!monitorRetentionReady()) {
+    state.lastPollAt = null;
+    return;
+  }
+  if (availableMonitorSlots('SCHEDULED') <= 0) return;
 
   const due = await listDueMonitorIds(candidateLimit, executingMonitorIds());
+  state.lastPollAt = performance.now();
   for (const id of due) {
     if (signal.aborted || availableMonitorSlots('SCHEDULED') <= 0) break;
     const release = acquireMonitorExecution(id, 'SCHEDULED');
@@ -60,6 +75,7 @@ function schedulePoll(state, delay) {
   state.timer = setTimeout(() => {
     if (state.signal.aborted) return;
     state.poll = poll(state).catch(() => {
+      state.lastPollAt = null;
       logger.warn({ event: 'scheduler_poll_failed' }, 'Scheduled monitor polling failed');
     }).finally(() => {
       if (!state.signal.aborted) schedulePoll(state, monitorPolicy.scheduler.pollMs);
@@ -76,6 +92,7 @@ export function startMonitorScheduler() {
     signal: AbortSignal.any([controller.signal, monitorExecutionSignal]),
     checks: new Set(),
     schemaReady: false,
+    startedAt: performance.now(),
   };
   startMonitorRetention();
   logger.info({ event: 'scheduler_started' }, 'Monitor scheduler started');

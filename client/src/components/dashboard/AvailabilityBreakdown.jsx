@@ -14,7 +14,7 @@ export default function AvailabilityBreakdown({ summary }) {
     <Card compact className="space-y-3">
       <div>
         <h2 className="text-lg font-semibold">Latest observed availability</h2>
-        <p className="mt-1 text-sm text-secondary-foreground">Latest retained results for active monitors. Paused monitors are counted separately.</p>
+        <p className="mt-1 text-sm text-secondary-foreground">Latest results in this range for active monitors. Paused monitors are counted separately.</p>
       </div>
       {summary.totalMonitors > 0 && (
         <div aria-hidden="true" className="flex h-2.5 overflow-hidden rounded-full bg-elevated">

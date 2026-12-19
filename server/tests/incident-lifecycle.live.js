@@ -116,8 +116,13 @@ async function run() {
   await edit({ isActive: false });
 
   assert.deepEqual(messages.map((mail) => mail.subject), [
-    'WolfSense | Downtime detected', 'WolfSense | Website recovered', 'WolfSense | Downtime detected',
+    'Down: Fixture | WolfSense', 'Recovered: Renamed | WolfSense', 'Down: Renamed | WolfSense',
   ]);
+  assert.match(messages[0].text, /Failure reason: Request timed out/);
+  assert.match(messages[0].text, /Consecutive failures: 2/);
+  assert.doesNotMatch(messages[0].text, /HTTP status|Response time/);
+  assert.match(messages[1].text, /HTTP status: 200 OK/);
+  assert.match(messages[1].text, /Response time: 5 ms/);
   assert.ok(messages.every((mail) => mail.to.address === 'incident@example.test'));
   await db.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [userId]);
   assert.equal(await findIncidentEmail(incidentId), undefined);

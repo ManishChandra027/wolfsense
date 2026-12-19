@@ -158,13 +158,18 @@ try {
 
   const dashboard = await get(owner);
   assert.deepEqual(dashboard.summary, {
-    totalMonitors: 7, activeMonitors: 6, pausedMonitors: 1, upMonitors: 2, downMonitors: 1, unknownMonitors: 1, pendingMonitors: 2,
+    totalMonitors: 7, activeMonitors: 6, pausedMonitors: 1, upMonitors: 1, downMonitors: 1, unknownMonitors: 1, pendingMonitors: 3,
     totalChecks: 8, upChecks: 4, downChecks: 2, unknownChecks: 2, manualChecks: 4, scheduledChecks: 4,
     uptimePercentage: 66.67, averageResponseTimeMs: 50, responseSampleCount: 5,
   });
   assertSeries(dashboard, { hours: 24, minutes: 15 });
   assert.ok(dashboard.series.some((bucket) => bucket.totalChecks === 0 && bucket.uptimePercentage === null));
-  assert.ok(dashboard.monitors.some((monitor) => monitor.id === historic && monitor.latestOutcome === 'UP' && monitor.totalChecks === 0));
+  const outside = dashboard.monitors.find((monitor) => monitor.id === historic);
+  assert.equal(outside.latestOutcome, null);
+  assert.equal(outside.latestCheckAt, null);
+  assert.equal(outside.totalChecks, 0);
+  assert.deepEqual(outside.recentChecks, []);
+  assert.equal((await get(owner, historic)).monitor.latestOutcome, 'UP');
   assert.ok(dashboard.monitors.some((monitor) => monitor.id === expired && monitor.latestOutcome === null));
   assert.deepEqual(dashboard.monitors.find((m) => m.id === expired).recentChecks, []);
   assert.deepEqual(dashboard.monitors.find((m) => m.id === down).recentChecks.map((c) => c.outcome), ['UNKNOWN', 'DOWN']);
@@ -192,7 +197,12 @@ try {
   assert.deepEqual(noData.summary, { ...emptyMetrics, scheduledChecks: 0, manualChecks: 0 });
   assert.equal(noData.monitor.latestCheckAt, null);
   assertSeries(await get(owner, undefined, '1h'), { hours: 1, minutes: 1 });
-  assertSeries(await get(owner, undefined, '7d'), { hours: 168, minutes: 60 });
+  const week = await get(owner, undefined, '7d');
+  assertSeries(week, { hours: 168, minutes: 60 });
+  const included = week.monitors.find((monitor) => monitor.id === historic);
+  assert.equal(included.upChecks, 1);
+  assert.equal(included.latestOutcome, 'UP');
+  assert.equal(included.recentChecks.length, 1);
   assertSeries(await get(owner, undefined, '30d'), { hours: 720, minutes: 360 });
 
   stage = 'exact half-open database time boundaries in a non-UTC session';
@@ -207,6 +217,9 @@ try {
     const [window] = await rows(monitorStatsSql, [owner.id, boundaryMonitor, 24, 15, 30], boundary);
     assert.equal(window.summary.totalChecks, 2);
     assert.equal(window.summary.averageResponseTimeMs, 20);
+    const [overview] = await rows(monitorStatsSql, [owner.id, null, 24, 15, 30], boundary);
+    const card = overview.monitors.find((monitor) => monitor.id === boundaryMonitor);
+    assert.deepEqual(card.recentChecks.map((check) => check.responseTimeMs), [0, 40]);
     assert.equal(window.monitors[0].latestResponseTimeMs, 40);
     assert.equal(window.series.reduce((count, bucket) => count + (bucket.metrics?.totalChecks ?? 0), 0), 2);
     assert.ok(window.series.every(({ bucketStart }) => /:(00|15|30|45):00\.000000Z$/.test(bucketStart)));
@@ -257,6 +270,10 @@ try {
   const monitorPlan = await profile(profileOwner, profileIds[0]);
   const profiled = await get(profileOwner, undefined, '30d');
   assert.equal(profiled.summary.totalChecks, perMonitor * 20);
+  for (const card of profiled.monitors) {
+    assert.equal(card.recentChecks.length, 8);
+    assert.equal(card.upChecks + card.downChecks + card.unknownChecks, perMonitor);
+  }
   assertSeries(profiled, { hours: 720, minutes: 360 });
   console.log(JSON.stringify({ ownerMonitors: 20, ownerChecks: perMonitor * 20, profiledMonitorChecks: perMonitor,
     otherBulkChecks: perMonitor * 2, range: '30d', accountPlan, monitorPlan }));

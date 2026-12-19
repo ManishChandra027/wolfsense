@@ -98,6 +98,33 @@ it('checks /me after acquiring the cross-tab lock and reuses another tab’s acc
   expect(auth.refresh).not.toHaveBeenCalled();
 });
 
+it('keeps explicit actions queued after an earlier failure without Web Locks', async () => {
+  vi.stubGlobal('navigator', {});
+  const pending = Promise.withResolvers();
+  auth.verifyResetOtp.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ expiresIn: 60 });
+  const first = session.exchangeResetOtp({});
+  const second = session.exchangeResetOtp({});
+  await waitFor(() => expect(auth.verifyResetOtp).toHaveBeenCalledOnce());
+  pending.reject(failure('INVALID_OTP', 400));
+  await expect(first).rejects.toMatchObject({ publicError: { code: 'INVALID_OTP' } });
+  await expect(second).resolves.toEqual({ expiresIn: 60 });
+});
+
+it('does not dispatch a monitor write if lock acquisition fails or confirmation is cancelled', async () => {
+  store.dispatch(sessionAuthenticated(user));
+  const write = vi.fn();
+  lock.mockRejectedValueOnce(new Error('lock failed'));
+  await expect(session.runForMonitorAccount(user.id, write)).rejects.toMatchObject({ publicError: { code: 'SESSION_BUSY' } });
+  expect(auth.getMe).not.toHaveBeenCalled();
+  const controller = new AbortController();
+  auth.getMe.mockImplementationOnce(async () => {
+    controller.abort();
+    return { user };
+  });
+  await expect(session.runForMonitorAccount(user.id, write, controller.signal)).rejects.toThrow('session changed');
+  expect(write).not.toHaveBeenCalled();
+});
+
 it('never rotates automatically without Web Locks', async () => {
   vi.stubGlobal('navigator', {});
   auth.getMe.mockRejectedValue(failure('ACCESS_TOKEN_EXPIRED'));
@@ -122,6 +149,44 @@ it('uses only /me after ambiguous refresh and shares the safety interlock on rel
   expect(auth.refresh).toHaveBeenCalledOnce();
   await reloaded.signIn({ email: other.email, password: 'test' });
   expect(localStorage.length).toBe(0);
+});
+
+it('allows parallel monitor reads under shared locks and drops a late result after logout starts', async () => {
+  store.dispatch(sessionAuthenticated(user));
+  lock.mockImplementation((_name, _options, work) => work());
+  const slow = Promise.withResolvers();
+  const first = session.runForMonitorAccount(user.id, () => slow.promise, undefined, true);
+  const second = session.runForMonitorAccount(user.id, async () => 'history', undefined, true);
+  await expect(second).resolves.toBe('history');
+  expect(lock.mock.calls.map(([, options]) => options.mode)).toEqual(['shared', 'shared']);
+  expect(auth.getMe).not.toHaveBeenCalled();
+  const logout = session.signOut();
+  slow.resolve('old data');
+  await expect(first).rejects.toMatchObject({ publicError: { code: 'SESSION_CHANGED' } });
+  await logout;
+  expect(store.getState().auth.user).toBeNull();
+});
+
+it('releases shared locks, rotates once and replays concurrent expired monitor reads once each', async () => {
+  store.dispatch(sessionAuthenticated(user));
+  auth.getMe.mockRejectedValueOnce(failure('ACCESS_TOKEN_EXPIRED'));
+  const read = () => vi.fn().mockRejectedValueOnce(failure('ACCESS_TOKEN_EXPIRED')).mockResolvedValue('ok');
+  const reads = [read(), read()];
+  await expect(Promise.all(reads.map((work) => session.runForMonitorAccount(user.id, work, undefined, true))))
+    .resolves.toEqual(['ok', 'ok']);
+  expect(auth.refresh).toHaveBeenCalledOnce();
+  expect(auth.getMe).toHaveBeenCalledOnce();
+  expect(lock.mock.calls.map(([, options]) => options.mode)).toEqual(['shared', 'shared', 'exclusive', 'shared', 'shared']);
+  for (const work of reads) expect(work).toHaveBeenCalledTimes(2);
+});
+
+it('never replays a monitor read after recovery discovers another account', async () => {
+  store.dispatch(sessionAuthenticated(user));
+  auth.getMe.mockResolvedValue({ user: other });
+  const read = vi.fn().mockRejectedValue(failure('ACCESS_TOKEN_EXPIRED'));
+  await expect(session.runForMonitorAccount(user.id, read, undefined, true)).rejects.toThrow('session changed');
+  expect(read).toHaveBeenCalledOnce();
+  expect(store.getState().auth.user).toEqual(other);
 });
 
 it('deduplicates refresh for concurrent eligible reads and retries each read at most once', async () => {

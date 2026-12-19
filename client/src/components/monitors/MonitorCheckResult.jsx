@@ -1,7 +1,7 @@
 import Card from '../common/Card.jsx';
 import StatusBadge from '../common/StatusBadge.jsx';
 import { formatLocalDateTime } from '../../lib/dateTime.js';
-import { monitorFailureLabels } from '../../lib/monitorDisplay.js';
+import { monitorFailureLabel } from '../../lib/monitorDisplay.js';
 
 const variants = { UP: 'success', DOWN: 'danger', UNKNOWN: 'warning' };
 const milliseconds = (value) => value === null ? 'Unavailable' : value + ' ms';
@@ -14,7 +14,7 @@ export default function MonitorCheckResult({ check }) {
         <StatusBadge variant={variants[check.outcome]}>{check.outcome}</StatusBadge>
       </div>
       {check.isHistorical && <p className="text-secondary-foreground">This check was for a previous target revision.</p>}
-      {check.failureCode && <p className="text-secondary-foreground">{monitorFailureLabels[check.failureCode]}</p>}
+      {check.failureCode && <p className="text-secondary-foreground">{monitorFailureLabel(check.failureCode)}</p>}
       <dl className="grid gap-4 text-sm sm:grid-cols-2">
         <div><dt className="font-medium">HTTP status</dt><dd className="tabular-nums">{check.statusCode ?? 'Unavailable'}</dd></div>
         <div><dt className="font-medium">Response time</dt><dd className="tabular-nums">{milliseconds(check.responseTimeMs)}</dd></div>

@@ -115,6 +115,45 @@
 }
 
 @layer base {
+  @media (forced-colors: none) {
+    /* Non-auto standard properties override the WebKit thumb and sizing rules. */
+    @supports not selector(::-webkit-scrollbar) {
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--ws-control-border) transparent;
+      }
+
+      *:hover {
+        scrollbar-color: var(--ws-secondary-foreground) transparent;
+      }
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--ws-control-border);
+      border-radius: 999px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--ws-secondary-foreground);
+    }
+
+    ::-webkit-scrollbar-button {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+  }
+
   body {
     @apply min-h-dvh bg-background font-sans text-sm text-foreground antialiased;
   }

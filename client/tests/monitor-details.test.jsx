@@ -119,7 +119,7 @@ beforeEach(() => {
     if (config.url === '/auth/me') response = { user: cookieOwner };
     else if (isHistory(config)) response = await (handleHistory ? handleHistory(config) : historyPage(config.params.range));
     else response = await (handle ? handle(config, data) : config.url.endsWith('/stats') ? fixture(config.params.range) : { monitor: saved });
-    return { config, status: 200, headers: {}, data: { success: true, message: 'Completed.', data: response } };
+    return { config, status: 200, headers: { 'X-WolfSense-Account': cookieOwner.id }, data: { success: true, message: 'Completed.', data: response } };
   };
 });
 
@@ -137,12 +137,59 @@ it('requests account-scoped GET statistics and rejects a different monitor, rang
   expect(await getMonitorStats(owner.id, id.toUpperCase(), '7d')).toEqual(fixture('7d'));
   expect(statistics()[0]).toMatchObject({ method: 'get', url: '/monitors/' + id.toUpperCase() + '/stats', params: { range: '7d' } });
   for (const value of [fixture('7d'), fixture('24h', 'UP', { ...saved, id: secondId }),
-    { ...fixture(), monitor: { ...fixture().monitor, latestFailureCode: 'INTERNAL_CHECK_ERROR' } },
+    { ...fixture(), monitor: { ...fixture().monitor, latestFailureCode: 123 } },
     { ...fixture(), monitor: { ...fixture('24h', 'Pending').monitor, latestResponseTimeMs: 0 } }]) {
     handle = () => value;
     await expect(getMonitorStats(owner.id, id, '24h')).rejects.toThrow();
   }
   await expect(getMonitorStats(owner.id, 'invalid', '24h')).rejects.toThrow('This monitor link is invalid.');
+});
+
+it.each([
+  [true, 'available', /Automatic monitoring enabled/],
+  [true, 'unavailable', /Scheduler unavailable/],
+  [true, undefined, /Scheduler status unknown/],
+  [false, 'available', /Monitoring paused/],
+])('shows monitoring state for active=%s and scheduler=%s', async (isActive, schedulerStatus, label) => {
+  saved.isActive = isActive;
+  handle = ({ url, params }) => url === statsPath
+    ? { ...fixture(params.range, 'UP', saved), schedulerStatus } : { monitor: saved };
+  open();
+  await screen.findByText('0 manual · 1 scheduled');
+  expect(screen.getByText(label)).toBeVisible();
+});
+
+it('retains both panels during a poll failure but does not claim stale scheduler availability', async () => {
+  vi.useFakeTimers();
+  try {
+    handle = ({ url, params }) => url === statsPath
+      ? { ...fixture(params.range), schedulerStatus: 'available' } : { monitor: saved };
+    await act(async () => open());
+    expect(screen.getByText(/Automatic monitoring enabled/)).toBeVisible();
+    handleHistory = handle = () => { throw new AxiosError('offline', 'ERR_NETWORK'); };
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.getAllByText(/Refresh failed/)).toHaveLength(2);
+    expect(screen.getByText(/Scheduler status unknown/)).toBeVisible();
+    expect(screen.getByText('0 manual · 1 scheduled')).toBeVisible();
+    handle = handleHistory = undefined;
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.queryByText(/Refresh failed/)).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+it('counts authenticated requests for the initial detail view and the next poll', async () => {
+  vi.useFakeTimers();
+  try {
+    const adapter = vi.fn(api.defaults.adapter);
+    api.defaults.adapter = adapter;
+    const paths = () => adapter.mock.calls.map(([config]) => config.url).sort();
+    await act(async () => open());
+    expect(paths()).toEqual([monitorPath, statsPath, historyPath].sort());
+    expect(adapter.mock.calls.every(([config]) => config.headers.get('X-WolfSense-Account') === owner.id)).toBe(true);
+    adapter.mockClear();
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(paths()).toEqual([statsPath, historyPath].sort());
+  } finally { vi.useRealTimers(); }
 });
 
 it('refreshes scheduled results and history without triggering a manual check', async () => {
@@ -259,14 +306,29 @@ it('validates history against the requested window, owner monitor, filters, timi
   expect(await listMonitorChecks(owner.id, id, {})).toEqual(historyPage('24h', [row]));
   for (const invalid of [
     historyPage('7d', [row]), historyPage('24h', [{ ...row, monitorId: secondId }]),
-    historyPage('24h', [{ ...row, isHistorical: true }]), historyPage('24h', [{ ...row, responseTimeMs: 31 }]),
+    historyPage('24h', [{ ...row, isHistorical: true }]), historyPage('24h', [{ ...row, responseTimeMs: -1 }]),
     historyPage('24h', [{ ...row, checkedAt: '2026-12-06T12:30:00.000000Z' }]),
-    historyPage('24h', [{ ...row, failureCode: 'PRIVATE_ERROR' }]),
+    historyPage('24h', [{ ...row, failureCode: 'not a code' }]),
     historyPage('24h', [row], 'opaque'), historyPage('24h', [row, row]),
   ]) {
     handleHistory = () => invalid;
     await expect(listMonitorChecks(owner.id, id, {})).rejects.toThrow();
   }
+});
+
+it('shows a safe fallback for new failure codes in latest results and history', async () => {
+  const data = fixture('24h', 'DOWN');
+  data.monitor.latestFailureCode = 'EDGE_FAILURE';
+  handle = ({ url }) => url === statsPath ? data : { monitor: saved };
+  handleHistory = () => historyPage('24h', [historyRow(1, {
+    outcome: 'DOWN', statusCode: 503, failureCode: 'EDGE_FAILURE',
+  })]);
+  open();
+  const latestResult = within(await screen.findByRole('region', { name: 'Latest observed availability' }));
+  expect(latestResult.getByText(/No additional details/)).toBeVisible();
+  const list = within(await historySection().findByRole('list', { name: 'Monitor check history' }));
+  expect(list.getByText(/No additional details/)).toBeVisible();
+  expect(screen.queryByText(/EDGE_FAILURE/)).toBeNull();
 });
 
 it('renders history sources, seconds, previous targets, unavailable metrics and safe reasons', async () => {

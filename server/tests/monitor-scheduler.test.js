@@ -10,7 +10,7 @@ import {
 import { checkMonitorTarget } from '../src/services/health-check.service.js';
 import { runManualCheck } from '../src/services/manual-check.service.js';
 import { executingMonitorIds } from '../src/services/monitor-execution.service.js';
-import { startMonitorScheduler, stopMonitorScheduler } from '../src/services/monitor-scheduler.service.js';
+import { getSchedulerStatus, startMonitorScheduler, stopMonitorScheduler } from '../src/services/monitor-scheduler.service.js';
 import { monitorRetentionReady, startMonitorRetention, stopMonitorRetention } from '../src/services/monitor-retention.service.js';
 import { recordMonitorCheck } from '../src/services/monitor-check.service.js';
 
@@ -63,6 +63,26 @@ afterEach(async () => {
   await stop;
   await stopMonitorRetention();
   vi.useRealTimers();
+});
+
+it('reports runtime readiness, failure, recovery, stalled polling and shutdown', async () => {
+  expect(getSchedulerStatus()).toBe('unavailable');
+  startMonitorScheduler();
+  expect(getSchedulerStatus()).toBe('unknown');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(getSchedulerStatus()).toBe('available');
+  vi.mocked(listDueMonitorIds).mockRejectedValueOnce(new Error('offline'));
+  await vi.advanceTimersByTimeAsync(policy.pollMs);
+  expect(getSchedulerStatus()).toBe('unavailable');
+  await vi.advanceTimersByTimeAsync(policy.pollMs);
+  expect(getSchedulerStatus()).toBe('available');
+  const work = deferred();
+  vi.mocked(listDueMonitorIds).mockReturnValueOnce(work.promise);
+  await vi.advanceTimersByTimeAsync(policy.pollMs * 4);
+  expect(getSchedulerStatus()).toBe('unavailable');
+  work.resolve([]);
+  await stopMonitorScheduler();
+  expect(getSchedulerStatus()).toBe('unavailable');
 });
 
 it('runs one bounded retention timer in manual-only mode and gates new observations until recovery', async () => {
@@ -132,12 +152,15 @@ it('retries unavailable schema and gates dispatch after retention failures', asy
   startMonitorScheduler();
   await vi.advanceTimersByTimeAsync(1);
   expect(deleteExpiredMonitorChecks).not.toHaveBeenCalled();
+  expect(getSchedulerStatus()).toBe('unavailable');
   await vi.advanceTimersByTimeAsync(policy.pollMs * 3);
   expect(deleteExpiredMonitorChecks).toHaveBeenCalledOnce();
+  expect(getSchedulerStatus()).toBe('unavailable');
   expect(checkMonitorTarget).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(policy.retentionMs);
   expect(deleteExpiredMonitorChecks).toHaveBeenCalledTimes(2);
   expect(checkMonitorTarget).toHaveBeenCalledOnce();
+  expect(getSchedulerStatus()).toBe('available');
   const warnings = JSON.stringify(logger.warn.mock.calls);
   expect(warnings).toContain('retention_cleanup_failed');
   expect(warnings).toContain('scheduler_poll_failed');

@@ -47,6 +47,14 @@ function get(path = statsPath, userId = owner) {
   return call;
 }
 
+it('checks the expected account before reading stats and never grants access from a header alone', async () => {
+  await get(statsPath, null).set('X-WolfSense-Account', owner).expect(401);
+  const mismatch = await get().set('X-WolfSense-Account', randomUUID()).expect(409);
+  expect(mismatch.body.code).toBe('SESSION_CHANGED');
+  expect(query.mock.calls.some(([sql]) => sql === monitorStatsSql)).toBe(false);
+  await get().set('X-WolfSense-Account', owner).expect('X-WolfSense-Account', owner).expect(200);
+});
+
 beforeEach(async () => {
   owner = randomUUID();
   verified = true;
@@ -145,6 +153,9 @@ it('distinguishes configuration, latest outcome and weighted window metrics', as
     unknownMonitors: 1, pendingMonitors: 1, totalChecks: 12, upChecks: 9, downChecks: 2, unknownChecks: 1,
     uptimePercentage: 81.82, manualChecks: 2, scheduledChecks: 10, averageResponseTimeMs: 10, responseSampleCount: 10,
   });
+  expect(data.monitors[0]).toMatchObject({ totalChecks: 9, upChecks: 9, downChecks: 0, unknownChecks: 0 });
+  expect(data.monitors[2]).toMatchObject({ totalChecks: 1, upChecks: 0, downChecks: 0, unknownChecks: 1 });
+  expect(data.monitors[3]).toMatchObject({ totalChecks: 0, upChecks: 0, downChecks: 0, unknownChecks: 0 });
   expect(data.monitors.map(({ uptimePercentage, averageResponseTimeMs }) => [uptimePercentage, averageResponseTimeMs]))
     .toEqual([[100, 0], [0, 100], [null, null], [null, null], [0, null]]);
   expect(data.series.map(({ totalChecks, uptimePercentage }) => [totalChecks, uptimePercentage])).toEqual([[0, null], [12, 81.82]]);
@@ -166,6 +177,7 @@ it('returns an owned empty monitor and null latest fields', async () => {
   const item = monitor(null);
   result.monitors = [item];
   const { data } = (await get(monitorPath(item.id)).expect(200)).body;
+  expect(data.schedulerStatus).toBe('unavailable');
   expect(data.monitor).toEqual({
     id: item.id, name: item.name, isActive: true, latestOutcome: null, latestCheckAt: null,
     latestStatusCode: null, latestResponseTimeMs: null, latestFailureCode: null,

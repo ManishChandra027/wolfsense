@@ -63,7 +63,8 @@ export const monitorStatsSql = `
           SELECT c.id, c.outcome, c.source, c.checked_at, c.status_code, c.response_time_ms, c.failure_code
           FROM public.monitor_checks c
           WHERE c.monitor_id = m.id AND c.target_revision = m.target_revision
-            AND c.checked_at >= b.window_end - $5::integer * INTERVAL '24 hours'
+            AND c.checked_at >= CASE WHEN $2::uuid IS NULL THEN b.window_start
+              ELSE b.window_end - $5::integer * INTERVAL '24 hours' END
             AND c.checked_at < b.window_end
           ORDER BY c.checked_at DESC, c.id DESC LIMIT CASE WHEN $2::uuid IS NULL THEN 8 ELSE 1 END
         ) recent

@@ -90,6 +90,6 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId) {
     throw new ApiError(500, 'The monitor check could not be stored.', 'MONITOR_CHECK_PERSISTENCE_FAILED');
   }
   if (resultAfterCommit.status === 'stored') monitorUpdated(userId, id);
-  if (transition) notifyIncident(transition);
+  if (transition) notifyIncident(transition, resultAfterCommit.check);
   return resultAfterCommit;
 }

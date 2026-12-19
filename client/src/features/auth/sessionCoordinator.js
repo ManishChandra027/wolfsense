@@ -4,10 +4,10 @@ import { normalizeApiError, PublicApiError } from '../../lib/apiHandler.js';
 import * as auth from '../../services/authService.js';
 import { selectAuthStatus, selectAuthUser } from './authSelector.js';
 import { sessionAuthenticated, sessionChecking, sessionEnded, sessionUnavailable } from './authSlice.js';
+import {
+  clearRotationMarker, hasSessionLocks, listenForSessionChanges, markRotation, notifyTabs, withSessionLock,
+} from './sessionBrowser.js';
 
-const lockName = 'wolfsense-session';
-const rotationMarker = 'wolfsense-refresh-interlock';
-const waitMs = 25_000;
 const missingAccess = new Set(['AUTH_REQUIRED', 'ACCESS_TOKEN_EXPIRED']);
 const rejectedSession = new Set([
   ...missingAccess, 'INVALID_ACCESS_TOKEN', 'SESSION_INVALID', 'REFRESH_REQUIRED',
@@ -18,64 +18,15 @@ let generation = 0;
 let pendingMutations = 0;
 let notificationPending = false;
 let check;
-let channel;
-let queue = Promise.resolve();
 
 const failure = (code, message, status = null) =>
   new PublicApiError({ ...normalizeApiError(), code, message, status });
 
 const signInAgain = () => failure('SESSION_SIGN_IN_REQUIRED', 'Sign in again to continue.', 401);
 const stale = () => failure('SESSION_CHANGED', 'Your session changed. Try this action again.');
-const busy = () => failure('SESSION_BUSY', 'Another session action is still running. Try again.');
 const currentUser = () => selectAuthUser(store.getState());
 const isRejection = ({ code, status }) => status === 401 && rejectedSession.has(code);
 const canRecover = ({ code, status }) => status === 401 && missingAccess.has(code);
-const locks = () => globalThis.navigator?.locks;
-
-function withSessionLock(work) {
-  const signal = AbortSignal.timeout(waitMs);
-  const manager = locks();
-  if (manager?.request) {
-    let acquired = false;
-    return Promise.resolve().then(() => manager.request(lockName, { signal }, () => {
-      acquired = true;
-      return work();
-    })).catch((error) => { throw acquired ? error : busy(); });
-  }
-
-  // This fallback serializes explicit actions within this tab only.
-  return new Promise((resolve, reject) => {
-    const abort = () => reject(busy());
-    signal.addEventListener('abort', abort, { once: true });
-    const waiting = queue.then(() => {
-      signal.removeEventListener('abort', abort);
-      if (signal.aborted) throw busy();
-      return work();
-    });
-    queue = waiting.catch(() => {});
-    waiting.then(resolve, reject);
-  });
-}
-
-function clearRotationMarker() {
-  try { globalThis.localStorage.removeItem(rotationMarker); } catch { /* Storage is optional for explicit actions. */ }
-}
-
-function markRotation() {
-  // The interlock has no account/session data. Write it before the request so
-  // even a closed tab or lost response cannot allow another tab to replay it.
-  try {
-    if (globalThis.localStorage.getItem(rotationMarker) !== null) return false;
-    globalThis.localStorage.setItem(rotationMarker, '1');
-    return globalThis.localStorage.getItem(rotationMarker) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function notifyTabs() {
-  try { channel?.postMessage('session-changed'); } catch { /* Tabs still verify cookies with the API. */ }
-}
 
 function applyFailure(error) {
   store.dispatch(isRejection(normalizeApiError(error)) ? sessionEnded() : sessionUnavailable());
@@ -91,7 +42,7 @@ async function readOrRefresh(allowRefresh, checkCurrent) {
   }
 
   checkCurrent();
-  if (!locks()?.request || !markRotation()) throw signInAgain();
+  if (!hasSessionLocks() || !markRotation()) throw signInAgain();
   try {
     const { user } = await auth.refresh();
     clearRotationMarker();
@@ -144,21 +95,9 @@ function confirmOtherTab() {
 }
 
 export function startSession() {
-  let listener;
-  try {
-    if (typeof window.BroadcastChannel === 'function') {
-      listener = new window.BroadcastChannel(lockName);
-      listener.onmessage = ({ data }) => {
-        if (data === 'session-changed') confirmOtherTab();
-      };
-      channel = listener;
-    }
-  } catch { /* Backend confirmation still works without tab notifications. */ }
+  const stop = listenForSessionChanges(confirmOtherTab);
   void restoreSession();
-  return () => {
-    if (channel === listener) channel = undefined;
-    listener?.close();
-  };
+  return stop;
 }
 
 async function changeSession(work, action, expectedUser = null) {
@@ -205,7 +144,7 @@ export const signIn = (values) => changeSession(() => auth.login(values), ({ use
 export function signOut() {
   const user = currentUser();
   if (!user) return Promise.reject(stale());
-  if (!locks()?.request) {
+  if (!hasSessionLocks()) {
     return Promise.reject(failure('SESSION_LOCK_UNAVAILABLE', 'Account sign-out requires a browser with Web Locks.'));
   }
   return changeSession(auth.logout, sessionEnded, user);
@@ -239,30 +178,67 @@ async function confirmAccount(snapshot, allowRefresh, preserveOnTransient = fals
   isCurrent(snapshot);
 }
 
-export function runForMonitorAccount(userId, work, signal) {
-  const snapshot = capture();
-  if (!snapshot || snapshot.userId !== userId) return Promise.reject(stale());
-  if (!locks()?.request) {
-    return Promise.reject(failure('SESSION_LOCK_UNAVAILABLE', 'Monitor management requires a browser with Web Locks.'));
+async function readForAccount(snapshot, work, signal, retried = false) {
+  try {
+    return await withSessionLock(async () => {
+      isCurrent(snapshot);
+      if (signal?.aborted) throw stale();
+      const result = await work();
+      isCurrent(snapshot);
+      return result;
+    }, 'shared');
+  } catch (error) {
+    isCurrent(snapshot);
+    if (signal?.aborted) throw stale();
+    const failure = normalizeApiError(error);
+    // Release the shared lock before recovery takes the exclusive rotation lock.
+    if (failure.status === 409 && failure.code === 'SESSION_CHANGED') {
+      await restoreSession({ allowRefresh: false });
+      throw stale();
+    }
+    if (!retried && canRecover(failure)) {
+      await restoreSession();
+      isCurrent(snapshot);
+      return readForAccount(snapshot, work, signal, true);
+    }
+    if (isRejection(failure)) applyFailure(error);
+    throw error;
   }
+}
+
+function withConfirmedWrite(snapshot, work, { signal, restoreOnExpiry = false } = {}) {
   return withSessionLock(async () => {
     if (signal?.aborted) throw stale();
     await confirmAccount(snapshot, true, true);
     if (signal?.aborted) throw stale();
     try {
-      const result = await work();
-      isCurrent(snapshot);
-      return result;
+      return await work(snapshot);
     } catch (error) {
       isCurrent(snapshot);
-      if (canRecover(normalizeApiError(error))) {
+      const normalized = normalizeApiError(error);
+      if (restoreOnExpiry && canRecover(normalized)) {
+        // Confirm the session, but never replay a mutation.
         await confirmAccount(snapshot, true, true);
         throw failure('SESSION_RESTORED', 'Session restored. Submit your action again if needed.');
       }
-      if (isRejection(normalizeApiError(error))) applyFailure(error);
+      if (isRejection(normalized)) applyFailure(error);
       throw error;
     }
   });
+}
+
+export function runForMonitorAccount(userId, work, signal, readOnly = false) {
+  const snapshot = capture();
+  if (!snapshot || snapshot.userId !== userId) return Promise.reject(stale());
+  if (!hasSessionLocks()) {
+    return Promise.reject(failure('SESSION_LOCK_UNAVAILABLE', 'Monitor management requires a browser with Web Locks.'));
+  }
+  if (readOnly) return readForAccount(snapshot, work, signal);
+  return withConfirmedWrite(snapshot, async () => {
+    const result = await work();
+    isCurrent(snapshot);
+    return result;
+  }, { signal, restoreOnExpiry: true });
 }
 
 export function requestEmailCode() {
@@ -292,19 +268,10 @@ export function confirmEmailCode(values) {
 function runAccountSettings(userId, work) {
   const snapshot = capture();
   if (!snapshot || snapshot.userId !== userId) return Promise.reject(stale());
-  if (!locks()?.request) {
+  if (!hasSessionLocks()) {
     return Promise.reject(failure('SESSION_LOCK_UNAVAILABLE', 'Account changes require a browser with Web Locks.'));
   }
-  return withSessionLock(async () => {
-    await confirmAccount(snapshot, true, true);
-    try {
-      return await work(snapshot);
-    } catch (error) {
-      isCurrent(snapshot);
-      if (isRejection(normalizeApiError(error))) applyFailure(error);
-      throw error;
-    }
-  });
+  return withConfirmedWrite(snapshot, work);
 }
 
 function ambiguous(error) {

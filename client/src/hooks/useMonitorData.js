@@ -10,20 +10,34 @@ export function useMonitorData(read, { respectRetryAfter = false, autoRefresh = 
   const [result, setResult] = useState(null);
   const [expiredDeadline, setExpiredDeadline] = useState(0);
   const retryAt = useRef(0);
+  const pending = useRef(false);
   const reload = useCallback(() => setVersion((value) => value + 1), []);
 
   useEffect(() => {
     const controller = new AbortController();
+    pending.current = true;
     const run = () => {
       inFlight.current = read(controller.signal);
       return inFlight.current.then(
-        (data) => { if (!controller.signal.aborted) setResult({ read, version, data }); },
+        (data) => {
+          if (controller.signal.aborted) return;
+          pending.current = false;
+          setResult({ read, version, data });
+        },
         (error) => {
           if (controller.signal.aborted) return;
+          pending.current = false;
           const failure = normalizeApiError(error);
           const deadline = respectRetryAfter && failure.retryAfterSeconds > 0 ? Date.now() + failure.retryAfterSeconds * 1000 : 0;
           retryAt.current = deadline;
-          setResult({ read, version, failure, deadline });
+          const transient = failure.status === 429 || failure.status >= 500 ||
+            (failure.status === null && !failure.code?.startsWith('SESSION_'));
+          setResult((previous) => {
+            if (transient && previous?.data && previous.read === read && previous.version === version) {
+              return { ...previous, deadline, warning: 'Refresh failed. Showing the last available data.' };
+            }
+            return { read, version, failure, deadline };
+          });
         },
       );
     };
@@ -85,7 +99,7 @@ export function useMonitorData(read, { respectRetryAfter = false, autoRefresh = 
   useEffect(() => {
     if (live || !autoRefresh || !current?.data) return;
     const timer = setInterval(() => {
-      if (!document.hidden) setRefresh((value) => value + 1);
+      if (!document.hidden && !pending.current) setRefresh((value) => value + 1);
     }, 60_000);
     return () => clearInterval(timer);
   }, [autoRefresh, current, live]);
@@ -97,5 +111,6 @@ export function useMonitorData(read, { respectRetryAfter = false, autoRefresh = 
   }, [deadline]);
 
   const waiting = deadline > 0 && deadline !== expiredDeadline;
-  return { data: current?.data, failure: waiting ? result?.failure : current?.failure, loading: !current && !waiting, reload, waiting };
+  return { data: current?.data, warning: current?.warning, failure: waiting ? result?.failure : current?.failure,
+    loading: !current && !waiting, reload, waiting };
 }

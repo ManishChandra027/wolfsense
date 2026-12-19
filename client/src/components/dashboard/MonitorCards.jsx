@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { monitorsPath } from '../../config/navigation.js';
 import { formatCount, formatMetric } from '../../lib/dashboardDisplay.js';
 import { formatLocalDateTime, formatLocalWithSeconds } from '../../lib/dateTime.js';
-import { monitorFailureLabels } from '../../lib/monitorDisplay.js';
+import { monitorFailureLabel } from '../../lib/monitorDisplay.js';
 import Card from '../common/Card.jsx';
 import StatusBadge from '../common/StatusBadge.jsx';
 
@@ -20,10 +20,8 @@ function RecentChecks({ monitor }) {
   const [selected, setSelected] = useState(null);
   const selectedIndex = checks.indexOf(selected);
   const check = checks[selectedIndex];
-  const counts = Object.keys(bars).map((outcome) => {
-    const total = checks.filter((item) => item.outcome === outcome).length;
-    return total ? total + ' ' + outcome.toLowerCase() : null;
-  }).filter(Boolean);
+  const counts = [formatCount(monitor.upChecks) + ' up', formatCount(monitor.downChecks) + ' down'];
+  if (monitor.unknownChecks) counts.push(formatCount(monitor.unknownChecks) + ' unknown');
   const missing = 8 - checks.length;
   const anchor = ((missing + selectedIndex) / 7) * 100;
 
@@ -38,7 +36,7 @@ function RecentChecks({ monitor }) {
       </div>
       <div className="relative" onMouseLeave={() => setSelected(null)}
         onKeyDown={(event) => { if (event.key === 'Escape') setSelected(null); }}>
-        <ol className="grid grid-cols-8 gap-1" aria-label={name + ' recent checks'}>
+        {checks.length > 0 && <ol className="grid grid-cols-8 gap-1" aria-label={name + ' recent checks'}>
           {Array.from({ length: missing }, (_, i) => (
             <li key={i} aria-hidden="true" className="h-3 self-center rounded-sm bg-control-border opacity-50" />
           ))}
@@ -54,7 +52,7 @@ function RecentChecks({ monitor }) {
               </button>
             </li>
           ))}
-        </ol>
+        </ol>}
         {check && (
           <div id={tooltip} role="tooltip" style={{ left: anchor + '%', transform: `translateX(-${anchor}%)` }}
             className="absolute bottom-full z-10 w-max max-w-[min(100%,17rem)] rounded-lg border border-border bg-surface px-2.5 py-2 text-foreground shadow-lg">
@@ -63,11 +61,14 @@ function RecentChecks({ monitor }) {
               <time dateTime={check.checkedAt}>{formatLocalWithSeconds(check.checkedAt)}</time>
             </div>
             <p className="mt-1">{check.source === 'MANUAL' ? 'Manual' : 'Scheduled'} · HTTP {check.statusCode ?? '—'} · {formatMetric(check.responseTimeMs, ' ms')}</p>
-            {check.failureCode && <p className="mt-1 text-secondary-foreground">{monitorFailureLabels[check.failureCode]}</p>}
+            {check.failureCode && <p className="mt-1 text-secondary-foreground">{monitorFailureLabel(check.failureCode)}</p>}
           </div>
         )}
       </div>
-      <p>{counts.join(' · ') || 'No checks yet'}</p>
+      <p className="flex flex-wrap justify-between gap-1">
+        {totalChecks ? counts.join(' · ') : 'No checks in this range.'}
+        {totalChecks > checks.length && <span>Showing latest {checks.length}</span>}
+      </p>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { formatLocalWithSeconds } from '../../lib/dateTime.js';
 import { formatMetric } from '../../lib/dashboardDisplay.js';
-import { monitorFailureLabels } from '../../lib/monitorDisplay.js';
+import { monitorFailureLabel } from '../../lib/monitorDisplay.js';
 import { dashboardRanges } from '../../validations/monitorStats.validation.js';
 import { AuthError } from '../auth/AuthFormShell.jsx';
 import Button from '../common/Button.jsx';
@@ -28,7 +28,7 @@ function checkCells(check) {
     formatMetric(check.responseTimeMs, ' ms'),
     formatMetric(check.durationMs, ' ms'),
     check.source === 'MANUAL' ? 'Manual' : 'Scheduled',
-    check.failureCode ? monitorFailureLabels[check.failureCode] : '—',
+    check.failureCode ? monitorFailureLabel(check.failureCode) : '—',
   ];
 }
 
@@ -54,6 +54,7 @@ export default function MonitorCheckHistory({ history, mismatch }) {
       </div>
       {mismatch && <p role="status" className="text-sm text-secondary-foreground">The saved target and history disagree. Refresh history to reload the snapshots.</p>}
       {notice && <p role="status" className="text-sm text-secondary-foreground">{notice}</p>}
+      {history.warning && <p role="status" className="text-sm text-secondary-foreground">{history.warning}</p>}
       {loading && <Loader label="Loading check history" />}
       {failure && <AuthError failure={waiting ? failure : { ...failure, retryAfterSeconds: null }} />}
       {data?.checks.length === 0 && <p className="rounded-md bg-elevated p-3 text-sm text-secondary-foreground">No checks match these filters on this page.</p>}

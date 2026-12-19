@@ -1,6 +1,7 @@
 import { monitorStatsRanges } from '../config/monitor.js';
 import { readMonitorStats } from '../repositories/monitor-stats.repository.js';
 import { ApiError } from '../utils/ApiError.js';
+import { getSchedulerStatus } from './monitor-scheduler.service.js';
 
 function nonnegativeInteger(value) {
   const number = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
@@ -52,8 +53,9 @@ export async function getDashboardStats(userId, range) {
     } else {
       counts.pausedMonitors += 1;
     }
-    const { uptimePercentage, averageResponseTimeMs, totalChecks } = metrics(row);
-    return { id, name, endpoint, recentChecks, isActive, latestOutcome, latestCheckAt, uptimePercentage, averageResponseTimeMs, totalChecks };
+    const { uptimePercentage, averageResponseTimeMs, totalChecks, upChecks, downChecks, unknownChecks } = metrics(row);
+    return { id, name, endpoint, recentChecks, isActive, latestOutcome, latestCheckAt,
+      uptimePercentage, averageResponseTimeMs, totalChecks, upChecks, downChecks, unknownChecks };
   });
   return { ...window, summary: { ...counts, ...summary }, monitors: monitorSummaries };
 }
@@ -62,7 +64,7 @@ export async function getMonitorStats(userId, monitorId, range) {
   const { monitors: [row], ...window } = await readWindow(userId, monitorId, range);
   if (!row) throw new ApiError(404, 'Monitor not found.', 'MONITOR_NOT_FOUND');
   const { id, name, isActive, targetRevision, latestOutcome, latestCheckAt, latestStatusCode, latestResponseTimeMs, latestFailureCode } = row;
-  return { ...window, monitor: {
+  return { ...window, schedulerStatus: getSchedulerStatus(), monitor: {
     id, name, isActive, targetRevision, latestOutcome, latestCheckAt, latestStatusCode, latestResponseTimeMs, latestFailureCode,
   } };
 }

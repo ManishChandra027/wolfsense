@@ -21,6 +21,12 @@ import { formatLocalDateTime } from '../lib/dateTime.js';
 import { intervalLabel } from '../lib/monitorDisplay.js';
 import { getMonitor, getMonitorStats } from '../services/monitorService.js';
 
+function monitoringLabel(monitor, status) {
+  if (!monitor.isActive) return 'Monitoring paused';
+  if (status === 'available') return 'Automatic monitoring enabled · Every ' + intervalLabel(monitor.intervalSeconds);
+  return status === 'unavailable' ? 'Scheduler unavailable' : 'Scheduler status unknown';
+}
+
 function MonitorDetail({ userId, monitorId }) {
   const navigate = useNavigate();
   const [range, setRange] = useState('24h');
@@ -84,9 +90,9 @@ function MonitorDetail({ userId, monitorId }) {
             <Link to={`${incidentsPath}?monitorId=${monitor.id}`}
               className="inline-flex min-h-10 items-center px-2 text-sm font-medium text-primary underline underline-offset-4">View Incidents</Link>
           </div>
-          {active && <p className="text-sm text-secondary-foreground">
-            Automatic checks every {intervalLabel(monitor.intervalSeconds)}.
-          </p>}
+          <p className="text-sm text-secondary-foreground">
+            {monitoringLabel(monitor, stats.warning || mismatch ? undefined : stats.data?.schedulerStatus)}
+          </p>
           {observed && !mismatch && <LatestObservation monitor={observed} />}
           {manual.failure && <AuthError failure={manual.failure} />}
           {manual.uncertainAttempt && <Button variant="outline" className="w-fit"

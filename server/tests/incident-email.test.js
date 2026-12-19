@@ -47,11 +47,11 @@ it('bounds work without queuing, escapes content and drains on shutdown', async 
   for (const mail of [down, up]) {
     expect(mail.html).toContain('&lt;b&gt;&quot;A&quot; &amp; B&lt;/b&gt;');
     expect(mail.text).toContain(message.name);
-    expect(mail.text).toContain('1970-01-01 00:00:00.000 UTC');
+    expect(mail.text).toContain('1 Jan 1970, 00:00:00 UTC');
     expect(JSON.stringify(mail)).not.toContain('secret');
   }
-  expect(up.text).toContain('65 seconds');
-  expect(up.html).toContain('00:01:05.000 UTC');
+  expect(up.text).toContain('1m 5s');
+  expect(up.html).toContain('00:01:05 UTC');
   expect(down.text).toContain('Consecutive');
   const drained = vi.fn();
   const shutdown = stopIncidentEmails().then(drained);

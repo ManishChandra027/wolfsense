@@ -2,7 +2,7 @@ import { intervals } from '../validations/monitor.validation.js';
 
 export const intervalLabel = (seconds) => intervals.find(([value]) => value === seconds)?.[1] ?? `${seconds} seconds`;
 
-export const monitorFailureLabels = {
+const monitorFailureLabels = {
   HTTP_STATUS_ERROR: 'The target returned an unsuccessful HTTP status.',
   REDIRECT_NOT_FOLLOWED: 'The target returned a redirect. Check the final URL directly.',
   DNS_NOT_FOUND: 'The target hostname could not be found.',
@@ -17,3 +17,7 @@ export const monitorFailureLabels = {
   TARGET_NOT_ALLOWED: 'The target did not pass the destination safety policy.',
   INTERNAL_CHECK_ERROR: 'WolfSense could not determine the target’s availability.',
 };
+
+export function monitorFailureLabel(code) {
+  return monitorFailureLabels[code] ?? 'No additional details are available for this check.';
+}

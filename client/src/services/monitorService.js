@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { runForMonitorAccount } from '../features/auth/sessionCoordinator.js';
 import { api } from '../lib/axios.js';
 import { normalizeApiError, PublicApiError } from '../lib/apiHandler.js';
-import { dashboardStatsFor, isStoredCheck, monitorStatsFor, storedCheckFields } from '../validations/monitorStats.validation.js';
+import { dashboardStatsFor, monitorStatsFor, storedCheckFields } from '../validations/monitorStats.validation.js';
 import { monitorHistoryFor } from '../validations/monitorHistory.validation.js';
 
 const monitorId = z.uuid();
@@ -23,7 +23,7 @@ const path = '/monitors';
 const manualCheckUnavailable = new Set(['MONITOR_EXECUTION_DISABLED', 'MONITOR_CHECK_BUSY', 'MONITOR_CHECK_CANCELLED', 'MONITOR_RETENTION_UNAVAILABLE']);
 const checkResult = z.strictObject({
   ...storedCheckFields, source: z.literal('MANUAL'),
-}).refine(isStoredCheck);
+});
 
 function detailPath(id) {
   if (!monitorId.safeParse(id).success) {
@@ -36,11 +36,22 @@ async function request(userId, config, schema, signal, manualCheck = false) {
   const mutation = config.method !== 'get';
   return runForMonitorAccount(userId, async () => {
     try {
-      const { data } = await api.request({ ...config, signal: mutation ? undefined : signal });
+      const { data, headers } = await api.request(mutation ? config : {
+        ...config, signal, headers: { 'X-WolfSense-Account': userId },
+      });
+      // Fail closed if a proxy or an older server omitted the account check.
+      if (!mutation && headers.get('X-WolfSense-Account') !== userId) {
+        throw new PublicApiError({ ...normalizeApiError(), code: 'SESSION_UNCONFIRMED',
+          message: 'Could not confirm the account for this request. Try again.' });
+      }
       const envelope = success.parse(data);
       return schema ? schema.parse(data.data) : envelope;
     } catch (error) {
       const failure = normalizeApiError(error);
+      if (!mutation && error instanceof z.ZodError) {
+        throw new PublicApiError({ ...failure, code: 'INVALID_MONITOR_RESPONSE',
+          message: 'WolfSense received invalid monitoring data. Try refreshing.' });
+      }
       if (manualCheck && mutation) {
         const uncertain = failure.status === null || (failure.status >= 500 && !manualCheckUnavailable.has(failure.code));
         throw new PublicApiError(uncertain ? { ...failure, code: 'MONITOR_CHECK_OUTCOME_UNKNOWN',
@@ -50,7 +61,7 @@ async function request(userId, config, schema, signal, manualCheck = false) {
       throw new PublicApiError(uncertain ? { ...failure, code: 'MONITOR_OUTCOME_UNKNOWN',
         message: 'The change may have been saved. Refresh saved monitors before trying again.' } : failure);
     }
-  }, signal);
+  }, signal, !mutation);
 }
 
 export const readMonitoringData = (userId, url, params, schema, signal) =>
