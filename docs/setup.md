@@ -1,5 +1,7 @@
 # Local configuration and troubleshooting
 
+For the separate production project, follow the [manual EC2 deployment guide](ec2.md).
+
 Follow the [quick start](../README.md#getting-started) to create the database and run the apps. The server reads `server/.env`, and existing process variables take precedence. The client uses a relative API URL, so it needs no client environment file for local development.
 
 ## Local stack with Docker Compose

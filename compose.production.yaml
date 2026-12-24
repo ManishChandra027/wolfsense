@@ -1,0 +1,50 @@
+# Layer over compose.yaml using a fresh, dedicated production project.
+services:
+  db:
+    environment:
+      MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?Set MIGRATION_PASSWORD}
+    volumes:
+      - ./deploy/init.sql:/docker-entrypoint-initdb.d/10-role.sql:ro
+    networks:
+      default:
+        ipv4_address: 172.30.51.2
+
+  migrate:
+    environment:
+      WOLF_PRIVATE_LEDGER: "true"
+      DATABASE_URL: postgresql://wolf_migrator:${MIGRATION_PASSWORD:?Set MIGRATION_PASSWORD}@db:5432/${POSTGRES_DB:?Set POSTGRES_DB}
+
+  backend:
+    build:
+      target: production
+    user: root
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SETUID, SETGID, SETPCAP]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["/bin/sh", "/usr/local/bin/production-entrypoint.sh"]
+    environment:
+      NODE_ENV: production
+      AUTH_TRUSTED_ORIGINS: https://${DOMAIN:?Set DOMAIN}
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:?Set OTP_HMAC_SECRET}
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:?Set SMTP_PORT}
+      SMTP_SECURE: ${SMTP_SECURE:?Set SMTP_SECURE}
+      SMTP_USER: ${SMTP_USER:?Set SMTP_USER}
+      SMTP_PASS: ${SMTP_PASS:?Set SMTP_PASS}
+      SMTP_FROM: ${SMTP_FROM:?Set SMTP_FROM}
+      MONITOR_EXECUTION_ENABLED: "false"
+      MONITOR_SCHEDULER_ENABLED: "false"
+      MONITOR_PRODUCTION_EGRESS_CONFIRMED: "false"
+      INCIDENT_EMAIL_ALERTS_ENABLED: "false"
+
+  frontend:
+    volumes:
+      - ./deploy/edge.inc:/etc/nginx/wolfsense/edge.inc:ro
+
+networks:
+  default:
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.30.51.0/24
+          gateway: 172.30.51.1

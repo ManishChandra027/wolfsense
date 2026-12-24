@@ -3,6 +3,7 @@
 !package.json
 !package-lock.json
 !migrate.config.mjs
+!production-entrypoint.sh
 !migrations/
 migrations/**
 !migrations/*.js

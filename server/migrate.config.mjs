@@ -9,7 +9,7 @@ export default {
   },
   'migrations-dir': 'migrations',
   schema: 'public',
-  'migrations-schema': 'public',
+  'migrations-schema': process.env.WOLF_PRIVATE_LEDGER === 'true' ? 'wolf_ledger' : 'public',
   'migrations-table': 'pgmigrations',
   'check-order': true,
   verbose: false,
