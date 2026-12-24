@@ -6,7 +6,8 @@ Version 2.0.0 is a code release for controlled local use. Production Nginx and W
 
 - Serve the built client and `/api/v1` on one HTTPS origin. Set exact trusted origins and verify Secure cookies, HSTS, request limits, and the SPA fallback.
 - Set and test a CSP for the React document, including its startup script and notification styles. Verify a frame policy. Express already sends an API-specific CSP.
-- Review proxy and trusted client-IP handling. Application limits use the direct socket peer and currently reset on restart. Verify client rate limits at the intended edge.
+- Keep the API private. With Compose proxy mode enabled, only the service named `frontend` may supply a single client IP. Protect Docker DNS, network membership and that alias. Limits still reset when the API process restarts.
+- For Task 05, terminate HTTPS at the same Nginx frontend and preserve the WebSocket upgrade for WSS. Verify exact HTTPS origins, Secure cookies and distinct client IPs from separate external networks. NAT may combine clients. If a load balancer or CDN terminates TLS, first restrict ingress to that trusted edge and validate its address handling before deriving the client IP at Nginx. Never pass through arbitrary browser forwarding headers or enable blanket Express proxy trust.
 - Run one monitoring application process. Shared execution guards, cooldowns, and background recovery jobs are local to that process.
 
 ## Outbound monitoring
@@ -16,6 +17,8 @@ Version 2.0.0 is a code release for controlled local use. Production Nginx and W
 - Verify the network from the intended runtime. `MONITOR_PRODUCTION_EGRESS_CONFIRMED` records an operator decision. It cannot run that verification.
 
 ## Data and operations
+
+- Size a single EC2 host for the combined Node, Nginx, PostgreSQL and OS working sets. Measure peak RAM and CPU during builds, checks and backups, plus disk growth and I/O for data, WAL, images and logs. Leave headroom and verify recovery after a reboot before selecting an instance size. Local smoke tests establish no production capacity guarantee.
 
 - Review least-privilege runtime and migration roles separately.
 - Define backup scheduling, encryption, retention, and recovery objectives. Run a restore drill in a separate environment and verify both data and application behavior.

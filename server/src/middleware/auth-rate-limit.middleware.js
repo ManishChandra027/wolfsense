@@ -1,7 +1,24 @@
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
 
 const minute = 60_000;
+
+async function clientIpKey(request) {
+  const peer = request.socket.remoteAddress ?? 'unknown';
+  const forwarded = request.get('X-Forwarded-For');
+  // Only the Compose frontend replaces this header with a single socket IP.
+  if (env.TRUST_COMPOSE_FRONTEND === 'true' && forwarded && isIP(forwarded) && !forwarded.includes('%')) {
+    // Recheck service discovery after container replacement. Never trust a subnet.
+    const proxies = await lookup('frontend', { all: true }).catch(() => []);
+    if (proxies.some(({ address }) => peer === address || peer === `::ffff:${address}`)) {
+      return ipKeyGenerator(forwarded);
+    }
+  }
+  return ipKeyGenerator(peer);
+}
 
 export function createAuthRateLimits({ processLimit, ipLimit, emailLimit, accountLimit, action }) {
   const options = {
@@ -24,7 +41,7 @@ export function createAuthRateLimits({ processLimit, ipLimit, emailLimit, accoun
       ...options,
       windowMs: 15 * minute,
       limit: ipLimit,
-      keyGenerator: (request) => ipKeyGenerator(request.socket.remoteAddress ?? 'unknown'),
+      keyGenerator: clientIpKey,
     }),
     email: emailLimit === undefined ? undefined : rateLimit({
       ...options,

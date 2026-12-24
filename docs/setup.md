@@ -82,12 +82,45 @@ the least-privilege runtime role and use production mode, HTTPS origins,
 Secure cookies, all six SMTP settings and an independent OTP HMAC secret.
 Keep production egress checks in place.
 
-Task 03 passed static Compose schema and configuration checks with synthetic
-credentials on two ports. Docker and Compose were unavailable. Task 04 must
-run `config --quiet`, build both images and check startup order, migration
-success and failure gating, readiness, frontend access, API and WebSocket
-proxying, per-client IP limits (see below), persistence across recreation
-and graceful shutdown in an isolated project.
+### Local Docker smoke results (Task 04)
+
+Verified on Docker Desktop with Engine 29.10.2 (Linux amd64), Compose 5.8.1
+and a fresh project on loopback port 18741. The commands above passed, as did
+`docker compose exec -T frontend nginx -t`. Both locked installs succeeded.
+The API ran as UID 1000, verified an Argon2 hash and contained the migration
+files. The frontend served the Vite build without Node. Neither running
+application filesystem contained an environment file.
+
+- A deliberately failing migration in a disposable override blocked both app
+  services. Removing the override allowed all 11 migrations to run as the
+  non-superuser role. One Node process served the API. Only Nginx published a port.
+- Headless Chrome loaded and refreshed `/monitoring-workflow`. HTML required
+  revalidation, hashed JS was immutable, missing assets returned 404 and API
+  errors returned JSON. A disposable user verified directly in the isolated
+  database exercised login, cookie refresh, private responses and logout.
+- Monitor creation, updates, reads, deletion and Socket.IO events passed.
+  The same socket received another update after 80 seconds.
+  Restarting the API restored the dashboard socket and triggered a REST read.
+  The monitor list uses manual refresh. A loopback target was rejected.
+  Manual execution returned `MONITOR_EXECUTION_DISABLED`. No external uptime
+  checks or email delivery were tested.
+- With `docker compose stop db`, health stayed at 200 and readiness returned
+  503. After `docker compose start db`, readiness recovered to 200. Stopping
+  the stack produced a successful SIGTERM shutdown and zero exit codes.
+  After `down` and `up -d`, both fixture accounts and all 11 ledger entries
+  persisted and readiness returned 200.
+
+If the backend is replaced independently and gets a new IP, Nginx can keep
+the previous address. A forced IP change reproduced a 502. Once the new
+backend is healthy, reload the running proxy and check readiness again.
+
+```sh
+docker compose exec -T frontend nginx -t
+docker compose exec -T frontend nginx -s reload
+curl http://127.0.0.1:8080/api/v1/ready
+```
+
+The reload restored HTTP 200 without replacing the frontend container.
 
 ## Backend in Docker
 
@@ -175,17 +208,19 @@ docker run -d --name wolfsense-web --network wolfsense -p 127.0.0.1:8080:80 wolf
   allowed. Production authentication and live updates require an HTTPS origin.
   Keep production validation intact.
 
-**Deployment concern.** Authentication limits key on `request.socket.remoteAddress`,
-so clients behind Nginx share its IP quota. Before public deployment, verify
-per-client limits at the edge or explicitly validate a restricted proxy chain
-and update the limiter key. Enabling Express proxy trust alone cannot change
-the socket address. Keep direct backend access private.
+**Client IP quotas.** Compose sets `TRUST_COMPOSE_FRONTEND=true` only on the
+API. Nginx overwrites X-Forwarded-For with the connection address. For a
+single valid IP, the limiter checks that the direct peer exactly matches a
+current `frontend` address from service discovery. Missing, chained or invalid
+input, lookup failure and direct development use the socket peer. Express
+proxy trust stays off. Only trusted services may join this network or claim
+the frontend alias. See [deployment assumptions](deployment-readiness.md).
 
-**Task 02 verification.** The committed frontend passed `npm run build` locally.
-Docker was unavailable. Task 04 still needs to verify the image build and size,
-`nginx -t`, page serving and deep links, cache headers and missing assets,
-API paths, methods, cookies and error responses, and a sustained WebSocket
-connection through the proxy.
+In the disposable project, ten invalid registrations through Nginx returned
+400 and the eleventh returned 429 despite changing forged headers. A second
+network peer retained its quota. Direct API requests also hit the same limit.
+From `server`, repeat the focused checks with
+`npm test -- tests/proxy-rate-limit.test.js tests/registration-rate-limit.test.js tests/env.test.js --maxWorkers=2 --testTimeout=30000`.
 
 ## Configuration details
 
@@ -263,17 +298,8 @@ Delivery is best effort. Process termination, full capacity, missing configurati
 
 Install dependencies in both server and client. Vite proxies the same-origin WebSocket through the API prefix. Keep the exact browser origin (including scheme and non-default port) in AUTH_TRUSTED_ORIGINS. HTTPS pages use WSS automatically. The existing access cookie covers this path. No separate WebSocket credentials or listening port are needed.
 
-For Nginx, put this more specific location beside the existing API proxy in the TLS server block. Adjust the upstream to the existing Express listener. Preserve Origin, the cookie and the full request path.
-
-```nginx
-location /api/v1/live/ {
-    proxy_pass http://127.0.0.1:5000;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Host $host;
-    proxy_read_timeout 75s;
-}
-```
+The [Nginx API location](../client/nginx.conf) already covers Socket.IO.
+Preserve the same upstream, full request path, Origin, cookies, forwarding
+header rules and upgrade handling when adding TLS.
 
 Check a verified dashboard for a single 101 upgrade and the Live label. Store a check from another tab and confirm that Overview and matching details refresh without changing filters. Block the upgrade and close the socket to verify Reconnecting and visible-tab polling after 60 seconds. Unblock it to verify immediate REST reconciliation. Sign out to check cleanup.

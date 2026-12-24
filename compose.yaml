@@ -42,6 +42,7 @@ services:
     stop_grace_period: 20s
     environment:
       NODE_ENV: development
+      TRUST_COMPOSE_FRONTEND: "true"
       PORT: "5000"
       DATABASE_URL: *database-url
       ACCESS_TOKEN_SECRET: ${ACCESS_TOKEN_SECRET:?Set ACCESS_TOKEN_SECRET}
