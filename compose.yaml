@@ -1,0 +1,77 @@
+# Controlled local HTTP only. Compose substitutes values from the root .env.
+x-backend-image: &backend-image ${COMPOSE_PROJECT_NAME}-backend:local
+x-database-url: &database-url postgresql://${APP_DB_USER:?Set APP_DB_USER}:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:?Set POSTGRES_DB}
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      APP_DB_USER: ${APP_DB_USER:?Set APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./docker/init-role.sql:/docker-entrypoint-initdb.d/10-role.sql:ro
+    healthcheck:
+      # TCP avoids the temporary socket-only server used during initialization.
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${APP_DB_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  migrate:
+    image: *backend-image
+    pull_policy: never
+    command: ["npm", "run", "migrate:up"]
+    restart: "no"
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend:
+    build: ./server
+    image: *backend-image
+    pull_policy: never
+    restart: unless-stopped
+    stop_grace_period: 20s
+    environment:
+      NODE_ENV: development
+      PORT: "5000"
+      DATABASE_URL: *database-url
+      ACCESS_TOKEN_SECRET: ${ACCESS_TOKEN_SECRET:?Set ACCESS_TOKEN_SECRET}
+      AUTH_TRUSTED_ORIGINS: http://127.0.0.1:${FRONTEND_PORT:-8080}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:5000/api/v1/ready')
+          .then(r => process.exit(r.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 5s
+      timeout: 8s
+      retries: 10
+      start_period: 10s
+
+  frontend:
+    build: ./client
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+
+volumes:
+  pgdata:

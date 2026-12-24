@@ -2,6 +2,93 @@
 
 Follow the [quick start](../README.md#getting-started) to create the database and run the apps. The server reads `server/.env`, and existing process variables take precedence. The client uses a relative API URL, so it needs no client environment file for local development.
 
+## Local stack with Docker Compose
+
+Use Docker with Linux containers and a recent Compose v2 release (2.17+).
+From the repository root, copy [.env.example](../.env.example) to `.env`
+if the file does not already exist. Run this command three times and put
+one distinct value in each blank password or token field.
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Use simple lowercase identifiers for the database and app role and hex
+passwords so they can be used directly in a PostgreSQL URL. Keep the root
+`.env` private. Compose substitutes its values before starting containers.
+Exported shell variables take precedence. Only the explicit service
+`environment` entries reach containers. The frontend receives no secrets.
+The host's `server/.env` and development database are separate.
+
+```sh
+docker compose config --quiet
+docker compose build backend frontend
+docker compose up -d
+docker compose ps -a
+docker compose logs migrate
+curl http://127.0.0.1:8080/api/v1/ready
+```
+
+Open `http://127.0.0.1:8080`. Changing `FRONTEND_PORT` updates the loopback
+binding and trusted origin together. Use the same host and port in the browser.
+Avoid printing the full Compose configuration because it contains secrets.
+
+### Startup and networking
+
+1. PostgreSQL 18 initializes the project-scoped `pgdata` volume mounted at
+   `/var/lib/postgresql`. The TCP readiness probe waits for the main server.
+2. After the database is healthy, `migrate` runs `npm run migrate:up` using
+   the same locally built image as `backend`. The existing migration lock,
+   ledger and single transaction apply. Exit code 0 is expected. On failure,
+   inspect the migration logs, fix the cause and rerun `docker compose up -d`.
+3. Only a successful migration allows the API to start. Its normal Node
+   entry point never runs migrations. The API and migrator share a URL
+   assembled from the same credentials and `db:5432`.
+4. Nginx starts once the database-backed `/api/v1/ready` returns success.
+   It reaches `backend:5000` through Compose DNS. Only Nginx publishes a
+   host port. The default network allows outbound monitoring and SMTP.
+
+Rebuild after source or migration changes and use `up` to apply them.
+Dependency gates apply to Compose startup. A standalone container restart
+does not repeat those checks. Allow the API its 20-second stop grace period.
+
+### Storage and privileges
+
+```sh
+docker compose stop
+docker compose up -d
+docker compose down
+```
+
+`stop` keeps containers. `down` removes this project's containers and network
+but keeps its named volume. Reuse the project name to reconnect to the data.
+Avoid `down -v` and volume pruning. Back up data before database changes.
+For isolated tests, add `-p wolfsense-check` after `docker compose` on every
+command, use a fresh project name and choose an unused frontend port.
+
+Only `db` receives the bootstrap `postgres` administrator password. On first
+initialization, `docker/init-role.sql` creates a non-superuser login with
+schema usage and creation privileges. Locally the migrator and API share
+that role, which owns the tables it creates. Changing the environment does
+not rotate existing credentials or rerun initialization. Coordinate role
+changes with PostgreSQL before updating the connection settings.
+
+### Deployment boundaries and verification
+
+This stack explicitly sets `NODE_ENV=development` for loopback HTTP with
+HttpOnly, SameSite=Lax cookies without the Secure flag. Monitoring and email
+remain disabled by default. For Task 05, separate the migration owner from
+the least-privilege runtime role and use production mode, HTTPS origins,
+Secure cookies, all six SMTP settings and an independent OTP HMAC secret.
+Keep production egress checks in place.
+
+Task 03 passed static Compose schema and configuration checks with synthetic
+credentials on two ports. Docker and Compose were unavailable. Task 04 must
+run `config --quiet`, build both images and check startup order, migration
+success and failure gating, readiness, frontend access, API and WebSocket
+proxying, per-client IP limits (see below), persistence across recreation
+and graceful shutdown in an isolated project.
+
 ## Backend in Docker
 
 Use Docker Engine with Linux containers and a reachable PostgreSQL 18 database.
