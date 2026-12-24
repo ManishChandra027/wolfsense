@@ -1,0 +1,17 @@
+# Only send runtime code and dependency manifests to the builder.
+**
+!package.json
+!package-lock.json
+!migrate.config.mjs
+!migrations/
+migrations/**
+!migrations/*.js
+!src/
+src/**
+!src/**/*.js
+**/node_modules
+**/.git
+**/.env*
+**/coverage
+**/tmp
+**/*.test.js

@@ -2,6 +2,59 @@
 
 Follow the [quick start](../README.md#getting-started) to create the database and run the apps. The server reads `server/.env`, and existing process variables take precedence. The client uses a relative API URL, so it needs no client environment file for local development.
 
+## Backend in Docker
+
+Use Docker Engine with Linux containers and a reachable PostgreSQL 18 database.
+From the repository root, build with the server directory as the context.
+
+```sh
+docker build -t wolfsense-api:task01 ./server
+```
+
+Create a private file named `wolfsense.env` outside the repository. Replace
+the placeholders below. Generate each key independently with 32 random bytes
+encoded as 64 hexadecimal characters. Keep the file out of version control.
+
+```dotenv
+DATABASE_URL=postgresql://<user>:<encoded-password>@<db-host>:5432/<database>
+ACCESS_TOKEN_SECRET=<access-key>
+OTP_HMAC_SECRET=<otp-key>
+AUTH_TRUSTED_ORIGINS=https://app.example.com
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=<smtp-user>
+SMTP_PASS=<smtp-password>
+SMTP_FROM=alerts@example.com
+```
+
+Use a reachable database hostname. On Docker Desktop, `host.docker.internal`
+reaches the host. For another container, attach both commands below to its
+user-defined network with `--network <network>` and use its service name.
+Loopback inside the API container refers to the API container itself.
+For testing, use a disposable database. Startup checks connectivity but never
+applies migrations. Run migrations separately with schema privileges.
+
+```sh
+docker run --rm --env-file ../wolfsense.env wolfsense-api:task01 npm run migrate:up
+docker run -d --name wolfsense-api --env-file ../wolfsense.env -p 127.0.0.1:5000:5000 wolfsense-api:task01
+curl http://127.0.0.1:5000/api/v1/health
+curl http://127.0.0.1:5000/api/v1/ready
+docker stop -t 15 wolfsense-api
+docker logs wolfsense-api
+docker rm wolfsense-api
+```
+
+Expect HTTP 200 from both probes and a `shutdown_complete` event after stopping.
+Readiness returns 503 if PostgreSQL becomes unavailable. Production requires
+HTTPS browser origins and SMTP even with monitoring disabled.
+
+The official Node 24 Debian slim image supports Argon2's Linux glibc binaries.
+Installing locked production dependencies before copying source keeps the
+dependency layer reusable and includes the migration CLI. The non-root
+`node` user starts Node directly so SIGTERM reaches the ten-second shutdown
+handler. No compilation stage is needed for the JavaScript source.
+
 ## Configuration details
 
 `NODE_ENV` accepts `development`, `test`, and `production`. `PORT` is an integer from 1 to 65535. `LOG_LEVEL` accepts `trace`, `debug`, `info`, `warn`, `error`, `fatal`, or `silent`. The defaults are `development`, `5000`, and `info`. The default browser origin list allows `localhost` and `127.0.0.1` on port 5173 and the configured API port. Production requires exact HTTPS origins.
