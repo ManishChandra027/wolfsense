@@ -55,6 +55,51 @@ dependency layer reusable and includes the migration CLI. The non-root
 `node` user starts Node directly so SIGTERM reaches the ten-second shutdown
 handler. No compilation stage is needed for the JavaScript source.
 
+## Frontend in Docker
+
+Build from the repository root. Node 24 installs locked dependencies including
+Vite and Tailwind before copying the application, so source edits reuse the
+install layer. The Nginx Alpine stage receives only the server configuration
+and generated `dist` files. The frontend needs no environment file or API URL.
+
+```sh
+docker build -t wolfsense-web:task02 ./client
+```
+
+Use a shared user-defined Docker network. The examples assume an existing
+network named `wolfsense` and a backend with the network alias or service name
+`backend` listening on port 5000. Nginx resolves this name when loading its
+configuration, including during `nginx -t`. Start the backend first and reload
+or restart Nginx if the backend IP changes.
+
+```sh
+docker run --rm --network wolfsense wolfsense-web:task02 nginx -t
+docker run -d --name wolfsense-web --network wolfsense -p 127.0.0.1:8080:80 wolfsense-web:task02
+```
+
+- Open `http://127.0.0.1:8080/monitoring-workflow` to check direct navigation.
+  React Router handles frontend paths through `index.html`. HTML and unversioned
+  files require revalidation. Only Vite's hashed `/assets/` files get one year
+  of immutable caching. Missing bundles return 404.
+- Nginx forwards `/api` and `/api/...` unchanged to `backend:5000` with proxy
+  caching disabled. API errors stay API responses. Socket.IO uses an HTTP/1.1
+  upgrade at `/api/v1/live/` with a 75-second idle timeout.
+- For HTTP integration checks use an isolated backend with the exact test origin
+  allowed. Production authentication and live updates require an HTTPS origin.
+  Keep production validation intact.
+
+**Deployment concern.** Authentication limits key on `request.socket.remoteAddress`,
+so clients behind Nginx share its IP quota. Before public deployment, verify
+per-client limits at the edge or explicitly validate a restricted proxy chain
+and update the limiter key. Enabling Express proxy trust alone cannot change
+the socket address. Keep direct backend access private.
+
+**Task 02 verification.** The committed frontend passed `npm run build` locally.
+Docker was unavailable. Task 04 still needs to verify the image build and size,
+`nginx -t`, page serving and deep links, cache headers and missing assets,
+API paths, methods, cookies and error responses, and a sustained WebSocket
+connection through the proxy.
+
 ## Configuration details
 
 `NODE_ENV` accepts `development`, `test`, and `production`. `PORT` is an integer from 1 to 65535. `LOG_LEVEL` accepts `trace`, `debug`, `info`, `warn`, `error`, `fatal`, or `silent`. The defaults are `development`, `5000`, and `info`. The default browser origin list allows `localhost` and `127.0.0.1` on port 5173 and the configured API port. Production requires exact HTTPS origins.

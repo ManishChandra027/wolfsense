@@ -1,0 +1,23 @@
+# Send only the Vite inputs and Nginx configuration.
+**
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!nginx.conf
+!public/
+public/**
+!public/favicon.svg
+!public/theme-init.js
+!public/wolf-aurora.jpg
+!src/
+src/**
+!src/**/*.js
+!src/**/*.jsx
+!src/**/*.css
+**/.env*
+**/node_modules
+**/.git
+**/coverage
+**/tmp
+**/*.test.*
