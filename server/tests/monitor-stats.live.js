@@ -169,7 +169,9 @@ try {
   assert.equal(outside.latestCheckAt, null);
   assert.equal(outside.totalChecks, 0);
   assert.deepEqual(outside.recentChecks, []);
-  assert.equal((await get(owner, historic)).monitor.latestOutcome, 'UP');
+  const retained = (await get(owner, historic)).monitor;
+  assert.equal(retained.latestOutcome, 'UP');
+  assert.deepEqual(retained.recentChecks, []);
   assert.ok(dashboard.monitors.some((monitor) => monitor.id === expired && monitor.latestOutcome === null));
   assert.deepEqual(dashboard.monitors.find((m) => m.id === expired).recentChecks, []);
   assert.deepEqual(dashboard.monitors.find((m) => m.id === down).recentChecks.map((c) => c.outcome), ['UNKNOWN', 'DOWN']);
@@ -274,6 +276,9 @@ try {
     assert.equal(card.recentChecks.length, 8);
     assert.equal(card.upChecks + card.downChecks + card.unknownChecks, perMonitor);
   }
+  const detailChecks = (await get(profileOwner, profileIds[0], '30d')).monitor.recentChecks;
+  assert.equal(detailChecks.length, 60);
+  assert.deepEqual(detailChecks.slice(-8), profiled.monitors.find((m) => m.id === profileIds[0]).recentChecks);
   assertSeries(profiled, { hours: 720, minutes: 360 });
   console.log(JSON.stringify({ ownerMonitors: 20, ownerChecks: perMonitor * 20, profiledMonitorChecks: perMonitor,
     otherBulkChecks: perMonitor * 2, range: '30d', accountPlan, monitorPlan }));

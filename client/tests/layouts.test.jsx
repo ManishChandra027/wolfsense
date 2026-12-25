@@ -218,7 +218,7 @@ it.each([
   [sessionUnavailable(), 'Session unavailable'],
   [sessionEnded(), 'Sign in'],
   [sessionAuthenticated({ ...account, role: 'ADMIN', isEmailVerified: false }), 'Verify your email'],
-  [sessionAuthenticated(account), 'Overview'],
+  [sessionAuthenticated(account), 'Access denied'],
 ])('protects /admin and hides its navigation for %s', async (action, title) => {
   renderRoute('/admin', action);
   expect(await heading(title)).toBeVisible();
@@ -226,12 +226,19 @@ it.each([
   expect(screen.queryByText('Administration')).toBeNull();
 });
 
-it('opens the admin panel from the sidebar and redirects on role loss', async () => {
+it('shows the access denied page from the dashboard admin shortcut', async () => {
+  const { user } = renderRoute('/dashboard/admin', sessionAuthenticated(account));
+  expect(await heading('Access denied')).toBeVisible();
+  await user.click(screen.getByRole('link', { name: 'Back to dashboard' }));
+  expect(await heading('Overview')).toBeVisible();
+});
+
+it('opens the admin panel from the sidebar and blocks access on role loss', async () => {
   const { user } = renderRoute('/dashboard', sessionAuthenticated({ ...account, role: 'ADMIN' }));
   await user.click(within(dashboardNav()).getByRole('link', { name: 'Admin Panel' }));
   expect(await heading('Administration')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/admin/users');
   act(() => { store.dispatch(sessionAuthenticated(account)); });
-  expect(await heading('Overview')).toBeVisible();
+  expect(await heading('Access denied')).toBeVisible();
   expect(screen.queryByText('Administration')).toBeNull();
 });

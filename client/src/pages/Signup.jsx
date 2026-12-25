@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import AuthField from '../components/auth/AuthField.jsx';
 import { AuthError, AuthFormShell, AuthLink } from '../components/auth/AuthFormShell.jsx';
 import Button from '../components/common/Button.jsx';
+import { signIn } from '../features/auth/sessionCoordinator.js';
 import { useAuthForm } from '../hooks/useAuthForm.js';
 import { register, registrationAvailable } from '../services/authService.js';
 import { signupSchema } from '../validations/auth.validation.js';
@@ -32,8 +33,14 @@ function SignupForm() {
   const navigate = useNavigate();
   const form = useAuthForm(signupSchema, async (values) => {
     await register(values);
-    toast.success('Account created. Sign in to continue.');
-    navigate('/login', { replace: true, state: { email: values.email } });
+    try {
+      // AuthGuard routes the authenticated account to email verification.
+      await signIn({ email: values.email, password: values.password });
+      toast.success('Account created.');
+    } catch {
+      toast.error('Account created, but automatic sign-in failed. Please sign in.');
+      navigate('/login', { replace: true, state: { email: values.email } });
+    }
   }, { fullName: '', email: '', password: '', confirmPassword: '' });
 
   return (

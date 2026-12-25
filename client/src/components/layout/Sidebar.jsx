@@ -38,7 +38,7 @@ export function SidebarNavigation({ id, collapsed = false, onNavigate }) {
             <details key={label} className="group border-t border-border pt-2"
               open={items.some(({ path }) => path === pathname) || undefined}>
               <summary aria-label={label} title={collapsed ? label : undefined}
-                className={`flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-secondary-foreground hover:bg-control-hover [&::-webkit-details-marker]:hidden ${collapsed ? 'justify-center' : 'px-3'}`}>
+                className={`flex min-h-11 list-none items-center gap-2 rounded-md text-secondary-foreground hover:bg-control-hover [&::-webkit-details-marker]:hidden ${collapsed ? 'justify-center' : 'px-3'}`}>
                 <Layers3 size={17} aria-hidden="true" className="shrink-0" />
                 {!collapsed && <>
                   <span className="font-medium">{label}</span>

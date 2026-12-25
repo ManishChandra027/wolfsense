@@ -47,6 +47,10 @@ function hasConsistentWindow({ range, from, to, bucketInterval, series }) {
     series.every(({ bucketStart }, index) => index === 0 || Date.parse(series[index - 1].bucketStart) < Date.parse(bucketStart));
 }
 
+const recentCheck = z.object({
+  ...checkObservationFields, checkedAt: timestamp, source: z.enum(['MANUAL', 'SCHEDULED']),
+});
+
 const dashboardStats = z.object({
   ...windowFields,
   summary: z.object({
@@ -57,9 +61,7 @@ const dashboardStats = z.object({
   monitors: z.array(z.object({
     ...monitorFields,
     endpoint: z.string().min(1),
-    recentChecks: z.array(z.object({
-      ...checkObservationFields, checkedAt: timestamp, source: z.enum(['MANUAL', 'SCHEDULED']),
-    })).max(8),
+    recentChecks: z.array(recentCheck).max(8),
     latestOutcome: outcome.nullable(), latestCheckAt: timestamp.nullable(),
     ...measurements,
   }).refine(({ latestOutcome, latestCheckAt }) => (latestOutcome === null) === (latestCheckAt === null))),
@@ -73,6 +75,7 @@ const monitorStats = z.object({
     targetRevision: z.int32().positive(),
     latestOutcome: outcome.nullable(),
     latestCheckAt: timestamp.nullable(),
+    recentChecks: z.array(recentCheck).max(60).default([]),
     latestStatusCode: checkObservationFields.statusCode,
     latestResponseTimeMs: checkObservationFields.responseTimeMs,
     latestFailureCode: checkObservationFields.failureCode,

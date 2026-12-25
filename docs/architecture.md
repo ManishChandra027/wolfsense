@@ -81,6 +81,8 @@ PostgreSQL enforces the named `users_email_key` unique constraint. The service m
 
 The base users migration creates a UUID primary key with a generated default, a normalized unique email, a required password hash, and required `timestamptz` creation and update fields initialized by PostgreSQL. An additive migration adds required `full_name` and nullable `email_verified_at`. It backfills any accounts from the base migration with `Unknown User`, leaving them unverified. Both migrations run as an explicit deployment step. Rolling back the profile migration removes the two fields. Rolling back the base migration drops `users` and its data.
 
+After registration succeeds, the signup form immediately invokes the existing sign-in flow with the submitted email and password. The guest guard redirects the authenticated user to email verification. If automatic sign-in fails, the login form receives only the email so the user can retry without creating another account.
+
 The registration rate limiter uses the library's expiring in-memory stores and runs before hashing. The process-wide cap bounds how many new IP and email counters can be created during the keyed windows. The IP key comes from the socket, with IPv6 subnet grouping. Excess requests use the centralized HTTP 429 response and include `Retry-After`. A shared store is required before horizontal scaling. The process-wide cap can also throttle legitimate signups during bursts.
 
 ## Monitor configuration

@@ -158,6 +158,21 @@
     @apply min-h-dvh bg-background font-sans text-sm text-foreground antialiased;
   }
 
+  :where(
+    a[href], button, summary, select,
+    input:is([type="button"], [type="submit"], [type="reset"], [type="image"], [type="checkbox"], [type="radio"]),
+    label:has(input:is([type="checkbox"], [type="radio"])),
+    [role="button"], [role="link"], [role="switch"], [role="tab"]
+  ) {
+    cursor: pointer;
+  }
+
+  :where(button, input, select, textarea):disabled,
+  [aria-disabled="true"],
+  label:has(input:is([type="checkbox"], [type="radio"]):disabled) {
+    cursor: not-allowed;
+  }
+
   :focus-visible {
     outline: 2px solid var(--ws-focus);
     outline-offset: 2px;

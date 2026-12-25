@@ -24,7 +24,7 @@ export default function Button({
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || props['aria-busy']}
-      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-md border py-1.5 font-medium disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled disabled:text-disabled-foreground ${variants[variant]} ${sizes[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-md border py-1.5 font-medium disabled:border-disabled-border disabled:bg-disabled disabled:text-disabled-foreground ${variants[variant]} ${sizes[size]} ${className}`}
     >
       {loading ? <Loader size="sm" label={null} /> : icon && (
         <span aria-hidden="true" className="inline-flex shrink-0 [&_svg]:size-4">{icon}</span>

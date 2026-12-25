@@ -95,7 +95,7 @@ function MonitorDetail({ userId, monitorId }) {
             {monitoringEnabled === false ? 'Monitoring services temporarily disabled'
               : monitoringLabel(monitor, stats.warning || mismatch ? undefined : stats.data?.schedulerStatus)}
           </p>
-          {observed && !mismatch && <LatestObservation monitor={observed} />}
+          {observed && !mismatch && <LatestObservation monitor={observed} summary={stats.data.summary} />}
           {manual.failure && <AuthError failure={manual.failure} />}
           {manual.uncertainAttempt && <Button variant="outline" className="w-fit"
             loading={manual.pending === 'read'} loadingText="Looking up result…"

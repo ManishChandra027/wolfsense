@@ -6,12 +6,13 @@ import StatsControls from '../charts/StatsControls.jsx';
 import Card from '../common/Card.jsx';
 import Loader from '../common/Loader.jsx';
 import MetricCards from '../common/MetricCards.jsx';
+import RecentChecks from './RecentChecks.jsx';
 import StatusBadge from '../common/StatusBadge.jsx';
 
 const PerformanceCharts = lazy(() => import('../charts/PerformanceCharts.jsx'));
 const outcomeVariants = { UP: 'success', DOWN: 'danger', UNKNOWN: 'warning' };
 
-export function LatestObservation({ monitor }) {
+export function LatestObservation({ monitor, summary }) {
   const { latestOutcome, latestCheckAt, latestStatusCode, latestResponseTimeMs, latestFailureCode } = monitor;
   return (
     <Card compact className="grid min-w-0 gap-3" role="region" aria-labelledby="latest-observation-title">
@@ -28,6 +29,7 @@ export function LatestObservation({ monitor }) {
           </dl>
           {latestFailureCode && <p className="text-sm text-secondary-foreground">{monitorFailureLabel(latestFailureCode)}</p>}
           <p className="text-sm text-secondary-foreground">Latest retained check for the current target across all time ranges.</p>
+          {monitor.recentChecks.length > 0 && <RecentChecks monitor={monitor} summary={summary} />}
         </>
       ) : <p className="text-sm text-secondary-foreground">No retained checks for the current target yet.</p>}
     </Card>

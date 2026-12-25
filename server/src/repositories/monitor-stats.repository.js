@@ -53,12 +53,12 @@ export const monitorStatsSql = `
       FROM owned m
       LEFT JOIN metrics s ON s.monitor_id = m.id
       LEFT JOIN LATERAL (
-        SELECT recent.*, CASE WHEN $2::uuid IS NULL THEN jsonb_agg(jsonb_build_object(
+        SELECT recent.*, jsonb_agg(jsonb_build_object(
           'outcome', outcome, 'source', source, 'statusCode', status_code,
           'responseTimeMs', response_time_ms, 'failureCode', failure_code,
           'checkedAt', to_char(checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
-        )) OVER (ORDER BY checked_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
-        END AS recent_checks
+        )) FILTER (WHERE checked_at >= b.window_start)
+          OVER (ORDER BY checked_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS recent_checks
         FROM (
           SELECT c.id, c.outcome, c.source, c.checked_at, c.status_code, c.response_time_ms, c.failure_code
           FROM public.monitor_checks c
@@ -66,7 +66,7 @@ export const monitorStatsSql = `
             AND c.checked_at >= CASE WHEN $2::uuid IS NULL THEN b.window_start
               ELSE b.window_end - $5::integer * INTERVAL '24 hours' END
             AND c.checked_at < b.window_end
-          ORDER BY c.checked_at DESC, c.id DESC LIMIT CASE WHEN $2::uuid IS NULL THEN 8 ELSE 1 END
+          ORDER BY c.checked_at DESC, c.id DESC LIMIT CASE WHEN $2::uuid IS NULL THEN 8 ELSE 60 END
         ) recent
         ORDER BY checked_at DESC, id DESC LIMIT 1
       ) latest ON true

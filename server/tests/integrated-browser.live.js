@@ -57,7 +57,7 @@ async function registerAndVerify(page, origin, email, name) {
   await page.getByLabel(/^Password/).fill(oldPassword);
   await page.getByLabel(/^Confirm password/).fill(oldPassword);
   await page.getByRole('button', { name: 'Create account' }).click();
-  await login(page, email, oldPassword);
+  await page.waitForURL('**/verify-email');
   await page.getByRole('button', { name: 'Send verification code' }).click();
   await page.getByText(/Code expires in/).waitFor();
   assert.ok(delivered.has(email));

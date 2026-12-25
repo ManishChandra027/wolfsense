@@ -58,6 +58,7 @@ export default function AppRouter() {
           </Route>
         </Route>
         <Route path={dashboardPath} element={<DashboardLayout />}>
+          <Route path="admin" element={<Navigate to={adminPath} replace />} />
           <Route index element={<Dashboard />} />
           <Route path={monitorsPath} element={<Monitors />} />
           <Route path={alertsPath} element={<Alerts />} />

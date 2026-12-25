@@ -65,7 +65,8 @@ afterEach(() => {
 
 it('guards the nested route before requesting administrator data', async () => {
   open(owner);
-  expect(await screen.findByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Access denied', level: 1 })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', '/dashboard');
   expect(requests.some(({ url }) => url.startsWith('/admin'))).toBe(false);
 });
 
