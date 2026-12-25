@@ -2,7 +2,6 @@ import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { adminPath, alertsPath, dashboardPath, incidentsPath, legacyAnalyticsPath, monitorsPath, plannedModules, settingsPath } from '../config/navigation.js';
 import AdminLayout from '../layouts/AdminLayout.jsx';
-import Admin from '../pages/Admin.jsx';
 import AuthLayout from '../layouts/AuthLayout.jsx';
 import DashboardLayout from '../layouts/DashboardLayout.jsx';
 import MainLayout from '../layouts/MainLayout.jsx';
@@ -11,6 +10,8 @@ import MonitoringWorkflow from '../pages/MonitoringWorkflow.jsx';
 import NotFound from '../pages/NotFound.jsx';
 import AuthGuard from './AuthGuard.jsx';
 
+const Admin = lazy(() => import('../pages/Admin.jsx'));
+const AdminUsers = lazy(() => import('../pages/AdminUsers.jsx'));
 const Login = lazy(() => import('../pages/Login.jsx'));
 const Signup = lazy(() => import('../pages/Signup.jsx'));
 const VerifyEmail = lazy(() => import('../pages/VerifyEmail.jsx'));
@@ -47,7 +48,10 @@ export default function AppRouter() {
       </Route>
       <Route element={<AuthGuard access="verified" />}>
         <Route path={adminPath} element={<AdminLayout />}>
-          <Route index element={<Admin />} />
+          <Route element={<Admin />}>
+            <Route index element={null} />
+            <Route path="users" element={<AdminUsers />} />
+          </Route>
         </Route>
         <Route path={dashboardPath} element={<DashboardLayout />}>
           <Route index element={<Dashboard />} />

@@ -4,6 +4,8 @@ import { requireAdmin, requireAuth } from '../middleware/auth.middleware.js';
 import { requireCsrfProtection } from '../middleware/csrf.middleware.js';
 import { requireVerifiedUser } from '../middleware/requireVerifiedUser.middleware.js';
 import { validateBody } from '../middleware/validate-body.middleware.js';
+import { getAdminStats, listAdminUsers } from '../services/admin.service.js';
+import { parseUserQuery } from '../validations/admin.validation.js';
 import { changeSuspension } from '../services/suspension.service.js';
 import { ApiError } from '../utils/ApiError.js';
 
@@ -12,8 +14,20 @@ const validateSuspension = validateBody(z.strictObject({ isSuspended: z.boolean(
   isSuspended: 'Provide a boolean suspension status',
 });
 
-router.patch('/admin/users/:userId/suspension', requireCsrfProtection, requireAuth, requireVerifiedUser,
-  requireAdmin, validateSuspension, async (request, response) => {
+const adminAccess = [requireAuth, requireVerifiedUser, requireAdmin];
+
+router.get('/admin/stats', adminAccess, async (request, response) => {
+  if (Object.keys(request.query).length) throw new ApiError(400, 'Invalid statistics query.', 'VALIDATION_ERROR');
+  response.json({ success: true, message: 'Statistics retrieved.', data: await getAdminStats() });
+});
+
+router.get('/admin/users', adminAccess, async (request, response) => {
+  const data = await listAdminUsers(parseUserQuery(request.query));
+  response.json({ success: true, message: 'Users retrieved.', data });
+});
+
+router.patch('/admin/users/:userId/suspension', requireCsrfProtection, adminAccess,
+  validateSuspension, async (request, response) => {
     const { userId } = request.params;
     if (!z.uuid().safeParse(userId).success) throw new ApiError(400, 'Invalid user ID.', 'VALIDATION_ERROR');
     const user = await changeSuspension(userId, request.body.isSuspended);

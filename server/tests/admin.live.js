@@ -81,6 +81,35 @@ try {
       ($1, 'Paused', 'https://example.com', false, NULL),
       ($2, 'Other', 'https://example.com', true, now()) RETURNING *`, [owner, adminId],
   );
+  const read = (path) => request(app).get('/api/v1/admin/' + path);
+  const asAdmin = (path) => read(path).set('Cookie', cookies);
+  for (const path of ['stats', 'users']) {
+    await read(path).expect(401);
+    await read(path).set('Cookie', session).expect(403);
+    await asAdmin(path).query({ unexpected: 1 }).expect(400);
+  }
+  const stats = async () => (await asAdmin('stats').expect(200)).body.data;
+  const users = async (query = {}) => (await asAdmin('users').query(query).expect(200)).body.data;
+  assert.deepEqual(await stats(), { totalUsers: 3, activeUsers: 3, suspendedUsers: 0,
+    totalMonitors: 4, activeMonitors: 3, pausedMonitors: 1, activeMonitorLimit: env.MAX_ACTIVE_MONITORS_GLOBAL });
+  const page = await users({ limit: 1 });
+  assert.equal(page.pagination.hasMore, true);
+  assert.deepEqual(Object.keys(page.users[0]).sort(), ['activeMonitors', 'createdAt', 'email', 'fullName',
+    'id', 'isEmailVerified', 'isSuspended', 'role', 'totalMonitors']);
+  const next = await users({ cursor: page.pagination.nextCursor });
+  assert.equal(next.pagination.hasMore, false);
+  assert.equal(new Set([...page.users, ...next.users].map((u) => u.id)).size, 3);
+  const found = (await users({ search: 'TEST ow' })).users;
+  assert.equal(found.length, 1);
+  assert.equal(found[0].id, owner);
+  assert.equal(found[0].activeMonitors, 2);
+  assert.equal(found[0].totalMonitors, 3);
+  assert.equal((await users({ search: 'OLD@' })).users[0].totalMonitors, 0);
+  assert.deepEqual((await users({ search: '%' })).users, []);
+  for (const query of [{ limit: 0 }, { limit: 21 }, { status: 'disabled' }, { cursor: 'invalid' },
+    { search: 'a'.repeat(255) }, { status: 'active', cursor: page.pagination.nextCursor }]) {
+    await asAdmin('users').query(query).expect(400);
+  }
   const snapshot = await findOwnerMonitorCheckSnapshot(owner, first.id);
   const result = { outcome: 'UP', statusCode: 200, durationMs: 5, responseTimeMs: 4,
     failureCode: null, checkedAt: new Date().toISOString() };
@@ -102,6 +131,10 @@ try {
   const running = acquireMonitorExecution(first.id, 'SCHEDULED');
   await suspend(true).expect(200);
   await suspend(true).expect(200);
+  assert.equal((await users({ status: 'suspended' })).users[0].id, owner);
+  assert.equal((await users({ status: 'active' })).users.length, 2);
+  assert.deepEqual(await stats(), { totalUsers: 3, activeUsers: 2, suspendedUsers: 1,
+    totalMonitors: 4, activeMonitors: 1, pausedMonitors: 3, activeMonitorLimit: env.MAX_ACTIVE_MONITORS_GLOBAL });
   assert.ok(running.signal.aborted);
   assert.equal(promote(normal.email), 1);
   assert.equal((await recordMonitorCheck(snapshot, result, 'SCHEDULED', randomUUID())).reason, 'MONITOR_PAUSED');
@@ -130,6 +163,8 @@ try {
   assert.equal((await post('refresh').set('Cookie', session).expect(200)).body.data.user.isSuspended, true);
   await suspend(false).expect(200);
   await suspend(false).expect(200);
+  assert.deepEqual((await users({ status: 'suspended' })).users, []);
+  assert.equal((await stats()).activeUsers, 3);
   assert.equal((await api('get', 'auth/me').expect(200)).body.data.user.isSuspended, false);
   assert.equal(await findIncidentEmail(incident.id), undefined);
   assert.equal((await monitor(first.id)).is_active, false);

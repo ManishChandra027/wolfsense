@@ -7,6 +7,14 @@ All paths below are relative to `/api/v1`. Browser clients use the same origin a
 - Success responses have `success: true`, `message`, and `data` where listed. Error responses contain `success: false`, `message`, `code`, and `requestId`, with optional safe `details` for validation. The generated `X-Request-Id` header correlates with server logs.
 - Shared errors include `400 INVALID_JSON` or `VALIDATION_ERROR`, `413 PAYLOAD_TOO_LARGE` above 100 KB, `429 RATE_LIMITED` with `Retry-After`, and `500 INTERNAL_SERVER_ERROR`. The API returns `404 ROUTE_NOT_FOUND` for unknown routes.
 
+## Administrator reads
+
+Both endpoints require a verified administrator and return uncached responses. A missing session returns 401. Non-admin or unverified accounts receive 403. Invalid or unknown query fields return 400.
+
+- `GET /admin/stats` accepts no parameters. Data contains `totalUsers`, `activeUsers`, `suspendedUsers`, `totalMonitors`, `activeMonitors`, `pausedMonitors` and `activeMonitorLimit`. Active accounts include every unsuspended user regardless of email verification or session activity.
+- `GET /admin/users` accepts optional `search` (literal case-insensitive name or email substring, up to 254 characters), `status` (`all`, `active`, `suspended`), `limit` (1–20, default 10) and `cursor`. Rows are newest first, ordered by registration time and UUID. Pass `data.pagination.nextCursor` with the same search and status for the next page.
+- Each entry in `data.users` includes the public user fields, UTC `createdAt`, `totalMonitors` and `activeMonitors`. Treat search terms and cursors as private account information.
+
 ## Account suspension
 
 `PATCH /admin/users/:userId/suspension` requires a verified administrator session, a UUID and the usual CSRF header. Send only `{"isSuspended":true}` to suspend or `{"isSuspended":false}` to reactivate. A successful request returns 200 with `data.user.id` and `data.user.isSuspended`. Repeating the current state has no effect.

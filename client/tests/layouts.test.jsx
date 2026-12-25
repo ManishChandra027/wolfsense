@@ -223,15 +223,15 @@ it.each([
   renderRoute('/admin', action);
   expect(await heading(title)).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Admin Panel', hidden: true })).toBeNull();
-  expect(screen.queryByText('Administrator access')).toBeNull();
+  expect(screen.queryByText('Administration')).toBeNull();
 });
 
 it('opens the admin panel from the sidebar and redirects on role loss', async () => {
   const { user } = renderRoute('/dashboard', sessionAuthenticated({ ...account, role: 'ADMIN' }));
   await user.click(within(dashboardNav()).getByRole('link', { name: 'Admin Panel' }));
-  expect(await heading('Administrator access')).toBeVisible();
-  expect(screen.getByText('Administrator access')).toBeVisible();
+  expect(await heading('Administration')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/admin/users');
   act(() => { store.dispatch(sessionAuthenticated(account)); });
   expect(await heading('Overview')).toBeVisible();
-  expect(screen.queryByText('Administrator access')).toBeNull();
+  expect(screen.queryByText('Administration')).toBeNull();
 });

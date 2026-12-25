@@ -1,0 +1,137 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Provider } from 'react-redux';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import App from '../src/App.jsx';
+import { store } from '../src/app/store.js';
+import ThemeProvider from '../src/context/ThemeProvider.jsx';
+import { sessionAuthenticated } from '../src/features/auth/authSlice.js';
+import { api } from '../src/lib/axios.js';
+
+const admin = { id: '00000000-0000-4000-8000-000000000001', role: 'ADMIN', fullName: 'Admin User',
+  email: 'admin@example.test', createdAt: '2026-01-01T00:00:00.123456Z',
+  isEmailVerified: true, isSuspended: false, totalMonitors: 0, activeMonitors: 0 };
+const owner = { ...admin, id: '00000000-0000-4000-8000-000000000002', fullName: 'Example Owner',
+  email: 'owner@example.test', role: 'USER', totalMonitors: 2, activeMonitors: 1 };
+const adapter = api.defaults.adapter;
+const button = (name) => screen.getByRole('button', { name });
+const page = (users, nextCursor = null) => ({ users, pagination: { limit: 10, hasMore: !!nextCursor, nextCursor } });
+let user, requests, list, current;
+
+function open(account = admin) {
+  store.dispatch(sessionAuthenticated(account));
+  render(<Provider store={store}><ThemeProvider><MemoryRouter initialEntries={['/admin/users']}>
+    <App />
+  </MemoryRouter></ThemeProvider></Provider>);
+}
+
+beforeAll(async () => {
+  await Promise.all([import('../src/pages/Admin.jsx'), import('../src/pages/AdminUsers.jsx')]);
+});
+beforeEach(() => {
+  requests = [];
+  user = userEvent.setup();
+  current = { ...owner };
+  list = () => page([admin, current]);
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_key, _opts, work) => work() } });
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value() { this.open = true; } },
+    close: { configurable: true, value() { this.open = false; } },
+  });
+  api.defaults.adapter = async (config) => {
+    requests.push(config);
+    let data;
+    if (config.url === '/auth/me') data = { user: admin };
+    else if (config.url === '/admin/stats') {
+      data = { totalUsers: 2, activeUsers: current.isSuspended ? 1 : 2, suspendedUsers: Number(current.isSuspended),
+        totalMonitors: 2, activeMonitors: current.activeMonitors, pausedMonitors: 2 - current.activeMonitors, activeMonitorLimit: 7 };
+    } else if (config.url === '/admin/users') data = await list(config.params);
+    else if (config.method === 'patch' && config.url === '/admin/users/' + owner.id + '/suspension') {
+      current = { ...current, ...JSON.parse(config.data), activeMonitors: 0 };
+      data = { user: { id: current.id, isSuspended: current.isSuspended } };
+    } else throw new Error('Unexpected request');
+    return { config, status: 200, headers: { 'X-WolfSense-Account': admin.id },
+      data: { success: true, message: 'OK', data } };
+  };
+});
+afterEach(() => {
+  cleanup();
+  api.defaults.adapter = adapter;
+  Reflect.deleteProperty(navigator, 'locks');
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+});
+
+it('guards the nested route before requesting administrator data', async () => {
+  open(owner);
+  expect(await screen.findByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+  expect(requests.some(({ url }) => url.startsWith('/admin'))).toBe(false);
+});
+
+it('confirms changes, protects admins and reloads real counts without resuming monitors', async () => {
+  open();
+  expect(await screen.findByText('1 / 7 active monitors')).toBeVisible();
+  expect(await screen.findByText('1 active / 2 total monitors')).toBeVisible();
+  expect(within(within(screen.getByRole('list', { name: 'Users' })).getByText(admin.email).closest('li')).queryByRole('button')).toBeNull();
+  await user.click(button('Suspend'));
+  expect(screen.getByRole('dialog')).toBeVisible();
+  await user.click(button('Cancel'));
+  expect(requests.some(({ method }) => method === 'patch')).toBe(false);
+  await user.click(button('Suspend'));
+  await user.click(button('Suspend account'));
+  expect(await screen.findByText('0 / 7 active monitors')).toBeVisible();
+  await user.click(await screen.findByRole('button', { name: 'Reactivate' }));
+  await user.click(button('Reactivate account'));
+  expect(await screen.findByRole('button', { name: 'Suspend' })).toBeEnabled();
+  expect(screen.getByText('0 active / 2 total monitors')).toBeVisible();
+  const writes = requests.filter(({ method }) => method === 'patch');
+  expect(writes.map(({ data }) => JSON.parse(data))).toEqual([{ isSuspended: true }, { isSuspended: false }]);
+  expect(writes.every(({ headers }) => headers.get('X-CSRF-Protection') === '1')).toBe(true);
+});
+
+it('uses server cursors, resets them on search and filters, and renders an empty result', async () => {
+  list = ({ cursor, search, status }) => {
+    if (status === 'suspended') return page([]);
+    if (search) return page([owner]);
+    return cursor ? page([admin]) : page([owner], 'next');
+  };
+  open();
+  await screen.findByText(owner.email);
+  await user.click(button('Next'));
+  await screen.findByText('Page 2');
+  await user.type(screen.getByRole('searchbox'), 'Owner');
+  await user.click(button('Search'));
+  await screen.findByText(owner.email);
+  expect(requests.at(-1).params).toEqual({ status: 'all', search: 'Owner', cursor: undefined });
+  await user.selectOptions(screen.getByRole('combobox'), 'suspended');
+  expect(await screen.findByText('No users found.')).toBeVisible();
+  expect(button('Previous')).toBeDisabled();
+});
+
+it('offers retry after a failed user lookup', async () => {
+  const pending = Promise.withResolvers();
+  list = () => pending.promise;
+  open();
+  expect(await screen.findByText('Loading users')).toBeVisible();
+  pending.reject(new Error('offline'));
+  await waitFor(() => expect(button('Retry users')).toBeVisible());
+  list = () => page([owner]);
+  await user.click(button('Retry users'));
+  expect(await screen.findByText(owner.email)).toBeVisible();
+});
+
+it('keeps a failed suspension in the dialog without changing the account', async () => {
+  const respond = api.defaults.adapter;
+  api.defaults.adapter = async (config) => {
+    if (config.method === 'patch') throw new Error('Unexpected private detail');
+    return respond(config);
+  };
+  open();
+  await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+  await user.click(button('Suspend account'));
+  expect(await within(screen.getByRole('dialog')).findByRole('alert')).toBeVisible();
+  expect(screen.queryByText('Unexpected private detail')).toBeNull();
+  expect(button('Cancel')).toBeEnabled();
+  expect(current.isSuspended).toBe(false);
+});

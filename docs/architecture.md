@@ -1,5 +1,11 @@
 # WolfSense architecture
 
+## Administrator dashboard
+
+The existing verified guard and AdminLayout protect `/admin` and `/admin/users`. The API rechecks the administrator role on every request. The dashboard aggregates accounts and monitors independently in one query. The user list applies validated search, status and cursor bounds before joining monitors. Its left join retains users with no monitors. Search treats percent and underscore literally.
+
+The user screen confirms the selected email and desired suspension state, then calls the existing suspension endpoint through the account session coordinator. Success reloads statistics and the first page with the current filters. Administrator rows expose no actions.
+
 ## Account alert preferences
 
 The verified Alerts page scopes requests to the current account and discards stale responses. A failed or interrupted save with an unknown outcome requires a fresh read before another edit. Saving never schedules email or replays history.
