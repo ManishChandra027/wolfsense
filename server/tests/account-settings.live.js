@@ -159,7 +159,7 @@ try {
   const { rows: [identity] } = await db.query(`SELECT current_database() AS name, inet_server_port() AS port,
     (SELECT count(*)::int FROM public.pgmigrations) AS migrations,
     NOT EXISTS (SELECT 1 FROM public.users) AS empty`);
-  assert.deepEqual(identity, { name: 'wolfsense_settings_test', port: Number(target.port), migrations: 13, empty: true });
+  assert.deepEqual(identity, { name: 'wolfsense_settings_test', port: Number(target.port), migrations: 14, empty: true });
 
   stage = 'profile persistence and account boundaries';
   const owner = await account('owner');

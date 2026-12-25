@@ -1,7 +1,7 @@
 import { getPool } from '../db/index.js';
 
 const publicMonitorColumns = `id, name, target_url AS "targetUrl", interval_seconds AS "intervalSeconds",
-  is_active AS "isActive", created_at AS "createdAt", updated_at AS "updatedAt"`;
+  is_active AS "isActive", paused_by_admin AS "pausedByAdmin", created_at AS "createdAt", updated_at AS "updatedAt"`;
 const checkSnapshotColumns = `id, user_id AS "userId", target_url AS "targetUrl",
        target_revision AS "targetRevision", is_active AS "isActive"`;
 
@@ -88,9 +88,9 @@ export async function findOwnerMonitor(userId, monitorId) {
 }
 
 // Passing a transaction client locks the current row until persistence commits.
-export async function findOwnerMonitorCheckSnapshot(userId, monitorId, client) {
+export async function findOwnerMonitorCheckSnapshot(userId, monitorId, client, forEdit = false) {
   const { rows: [snapshot] } = await (client ?? getPool()).query(
-    `SELECT ${checkSnapshotColumns}
+    `SELECT ${checkSnapshotColumns}${forEdit ? ', paused_by_admin AS "pausedByAdmin"' : ''}
      FROM public.monitors WHERE id = $1 AND user_id = $2${client ? ' FOR NO KEY UPDATE' : ''}`,
     [monitorId, userId],
   );
@@ -105,9 +105,10 @@ export async function ownerMonitorExists(userId, monitorId) {
   return rowCount > 0;
 }
 
-export async function updateOwnerMonitor(userId, monitorId, input, client = getPool()) {
+export async function updateOwnerMonitor(userId, monitorId, input, client = getPool(), adminAction = false) {
   const values = [monitorId, userId];
   const assignments = [];
+  if (adminAction) assignments.push('paused_by_admin = $' + values.push(!input.isActive));
   const next = { isActive: 'is_active', targetUrl: 'target_url', intervalSeconds: 'interval_seconds' };
   for (const [field, column] of Object.entries(updateColumns)) {
     if (!Object.hasOwn(input, field)) continue;
@@ -168,4 +169,9 @@ export async function deleteOwnerMonitor(userId, monitorId) {
     [monitorId, userId],
   );
   return rowCount > 0;
+}
+
+export async function findMonitorOwnerId(monitorId) {
+  const { rows: [monitor] } = await getPool().query('SELECT user_id FROM public.monitors WHERE id = $1', [monitorId]);
+  return monitor?.user_id;
 }

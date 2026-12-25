@@ -158,7 +158,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173). Vite forwards API requests and WebSocket upgrades to Express on port 5000. The direct API endpoints `http://localhost:5000/api/v1/health` and `/api/v1/ready` report liveness and database connectivity. Apply all thirteen migrations before use. [Promote a verified administrator](docs/database.md#administrator-access). Open **Admin Panel** for global usage and **Users** to find accounts and manage monitoring suspension. Upgrading from V1 adds incidents and an account preference that defaults to off. `npm run migrate:down` rolls back the latest migration and can remove data. [Database setup and rollback](docs/database.md)
+Open [localhost:5173](http://localhost:5173). Vite forwards API requests and WebSocket upgrades to Express on port 5000. The direct API endpoints `http://localhost:5000/api/v1/health` and `/api/v1/ready` report liveness and database connectivity. Apply all fourteen migrations before use. [Promote a verified administrator](docs/database.md#administrator-access). Open **Admin Panel** for global usage and **Users** to find accounts and manage monitoring suspension. Upgrading from V1 adds incidents and an account preference that defaults to off. `npm run migrate:down` rolls back the latest migration and can remove data. [Database setup and rollback](docs/database.md)
 
 ## Environment variables
 

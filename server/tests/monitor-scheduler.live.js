@@ -161,7 +161,7 @@ async function verify() {
     const paused = await seed(owner, 'paused', { legacy: true, active: false });
     migrate('up', 1);
     assert.equal((await rows('SELECT count(*)::int AS n FROM public.pgmigrations'))[0].n, 9);
-    migrate('up', 4);
+    migrate('up', 5);
     assert.equal((await config(active)).due, true);
     assert.equal((await config(paused)).next, null);
     const [{ indexdef: dueIndex }, { indexdef: retentionIndex }] = await rows(`SELECT indexdef FROM pg_indexes
@@ -306,12 +306,12 @@ async function verify() {
       ' ms, deletion of a 1,000-row batch ' + cleanupMs.toFixed(2) + ' ms.');
 
     stage = 'scheduler rollback and reapplication preservation';
-    const snapshot = () => rows(`SELECT to_jsonb(m) - 'next_check_at' AS config FROM public.monitors m ORDER BY id`);
+    const snapshot = () => rows(`SELECT to_jsonb(m) - 'next_check_at' - 'paused_by_admin' AS config FROM public.monitors m ORDER BY id`);
     const savedConfigs = await snapshot();
     const savedChecks = await rows('SELECT * FROM public.monitor_checks ORDER BY id');
     const savedAuth = await rows('SELECT id, user_id FROM public.auth_sessions ORDER BY id');
     const savedUsers = await rows('SELECT id, email, email_verified_at FROM public.users ORDER BY id');
-    migrate('down', 5);
+    migrate('down', 6);
     assert.deepEqual(await snapshot(), savedConfigs);
     assert.deepEqual(await rows('SELECT * FROM public.monitor_checks ORDER BY id'), savedChecks);
     assert.deepEqual(await rows('SELECT id, user_id FROM public.auth_sessions ORDER BY id'), savedAuth);
@@ -319,13 +319,13 @@ async function verify() {
     await assert.rejects(db.query('SELECT next_check_at FROM public.monitors'), { code: '42703' });
     assert.deepEqual(await rows(`SELECT indexname FROM pg_indexes
       WHERE indexname IN ('monitors_next_check_idx', 'monitor_checks_expiration_idx')`), []);
-    migrate('up', 5);
+    migrate('up', 6);
     assert.deepEqual(await snapshot(), savedConfigs);
     assert.deepEqual(await rows('SELECT * FROM public.monitor_checks ORDER BY id'), savedChecks);
     assert.deepEqual(await rows('SELECT id, user_id FROM public.auth_sessions ORDER BY id'), savedAuth);
     assert.deepEqual(await rows('SELECT id, email, email_verified_at FROM public.users ORDER BY id'), savedUsers);
     assert.equal((await config(paused)).next, null);
-    console.log('Live scheduler passed thirteen migrations, schedule lifecycle, atomic reservation, shared guards, retention, server restart and shutdown, rollback and reapplication.');
+    console.log('Live scheduler passed fourteen migrations, schedule lifecycle, atomic reservation, shared guards, retention, server restart and shutdown, rollback and reapplication.');
   } catch (error) {
     console.error('Scheduler verification failed at ' + stage + ' (' + (error.code ?? error.name) + ').');
     const location = error.stack?.match(/monitor-scheduler\.live\.js:\d+:\d+/)?.[0];

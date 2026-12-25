@@ -16,9 +16,12 @@ export function MonitorButtons({ monitor, actions, disabled: blocked, hideDelete
   return (
     <div className="flex flex-wrap gap-2">
       <Button variant="outline" disabled={disabled || isSuspended} onClick={() => actions.open('edit', monitor)}>Edit</Button>
-      <Button variant="outline" disabled={disabled || isSuspended} onClick={() => actions.setActive(monitor)}>
+      <Button variant="outline" disabled={disabled || isSuspended || monitor.pausedByAdmin} onClick={() => actions.setActive(monitor)}>
         {monitor.isActive ? 'Pause' : 'Resume'}
       </Button>
+      {monitor.pausedByAdmin && <p className="basis-full text-sm text-warning-foreground">
+        Paused by an administrator. Only an administrator can resume this monitor.
+      </p>}
       {!hideDelete && <MonitorDeleteButton monitor={monitor} actions={actions} disabled={disabled} />}
     </div>
   );

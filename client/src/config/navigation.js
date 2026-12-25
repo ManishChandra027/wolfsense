@@ -5,6 +5,7 @@ import {
 import { matchPath } from 'react-router-dom';
 
 export const adminPath = '/admin';
+export const adminMonitorsPath = '/admin/monitors';
 export const adminUsersPath = '/admin/users';
 export const dashboardPath = '/dashboard';
 export const monitorsPath = '/dashboard/monitors';
@@ -62,6 +63,7 @@ export const dashboardItems = navigationGroups.flatMap(({ items }) => items);
 export const plannedModules = dashboardItems.filter(({ status }) => status === 'planned');
 
 export function getDashboardPageTitle(pathname) {
+  if (matchPath(adminMonitorsPath, pathname)) return 'Monitor management';
   if (matchPath(adminUsersPath, pathname)) return 'User management';
   if (matchPath(`${monitorsPath}/:monitorId`, pathname)) return 'Monitor details';
   return dashboardItems.find(({ path }) => matchPath(path, pathname))?.label ?? 'Page not found';

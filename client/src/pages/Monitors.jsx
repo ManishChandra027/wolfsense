@@ -21,7 +21,7 @@ function MonitorList({ userId }) {
   const cursor = cursors.at(-1);
   const isActive = filter === 'all' ? undefined : filter === 'active';
   const read = useCallback((signal) => listMonitors(userId, { limit: 10, cursor, isActive }, signal), [userId, cursor, isActive]);
-  const { data, failure, loading, reload } = useMonitorData(read);
+  const { data, failure, loading, reload } = useMonitorData(read, { liveUpdates: true });
 
   function refreshFirst() {
     setCursors([undefined]);

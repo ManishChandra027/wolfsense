@@ -160,7 +160,7 @@ try {
   const { rows: [identity] } = await db.query(`SELECT current_database() AS name, inet_server_port() AS port,
     (SELECT count(*)::int FROM public.pgmigrations) AS migrations,
     NOT EXISTS (SELECT 1 FROM public.users) AND NOT EXISTS (SELECT 1 FROM public.monitor_checks) AS empty`);
-  assert.deepEqual(identity, { name: databaseName, port: Number(target.port), migrations: 13, empty: true });
+  assert.deepEqual(identity, { name: databaseName, port: Number(target.port), migrations: 14, empty: true });
   env.AUTH_TRUSTED_ORIGINS.push(origin);
   const owner = await account('Owner');
   const foreign = await account('Foreign');

@@ -19,9 +19,9 @@ const button = (name) => screen.getByRole('button', { name });
 const page = (users, nextCursor = null) => ({ users, pagination: { limit: 10, hasMore: !!nextCursor, nextCursor } });
 let user, requests, list, current;
 
-function open(account = admin) {
+function open(account = admin, path = '/admin/users') {
   store.dispatch(sessionAuthenticated(account));
-  render(<Provider store={store}><ThemeProvider><MemoryRouter initialEntries={['/admin/users']}>
+  render(<Provider store={store}><ThemeProvider><MemoryRouter initialEntries={[path]}>
     <App />
   </MemoryRouter></ThemeProvider></Provider>);
 }
@@ -134,4 +134,47 @@ it('keeps a failed suspension in the dialog without changing the account', async
   expect(screen.queryByText('Unexpected private detail')).toBeNull();
   expect(button('Cancel')).toBeEnabled();
   expect(current.isSuspended).toBe(false);
+});
+
+it('filters monitors, applies an admin pause, resumes and confirms permanent deletion', async () => {
+  const respond = api.defaults.adapter;
+  const monitor = { id: admin.id, name: 'Store API', targetUrl: 'https://example.test/', ownerId: owner.id,
+    ownerName: owner.fullName, ownerEmail: owner.email, ownerSuspended: false, intervalSeconds: 300,
+    createdAt: owner.createdAt, isActive: true, pausedByAdmin: false, status: 'up' };
+  const writes = [];
+  let deleted = false;
+  let params;
+  api.defaults.adapter = async (config) => {
+    if (!config.url.startsWith('/admin/monitors')) return respond(config);
+    if (config.method === 'get') params = config.params;
+    else {
+      writes.push(config.url);
+      if (config.method === 'delete') deleted = true;
+      else {
+        monitor.isActive = config.url.endsWith('/resume');
+        monitor.pausedByAdmin = !monitor.isActive;
+        monitor.status = monitor.isActive ? 'up' : 'paused';
+      }
+    }
+    return { config, status: 200, headers: { 'X-WolfSense-Account': admin.id },
+      data: { success: true, message: 'OK', data: { monitors: deleted ? [] : [monitor], pagination: page([]).pagination } } };
+  };
+  open(admin, '/admin/monitors');
+  await screen.findByText(monitor.name);
+  await user.type(screen.getByLabelText('Owner name or email'), 'Owner');
+  await user.click(button('Search'));
+  await waitFor(() => expect(params.owner).toBe('Owner'));
+  await user.click(await screen.findByRole('button', { name: 'Pause' }));
+  await user.click(button('Pause monitor'));
+  await screen.findByText('Admin pause');
+  await user.click(button('Resume'));
+  await user.click(button('Resume monitor'));
+  await screen.findByText('UP', { selector: 'span' });
+  await user.click(button('Delete'));
+  await user.click(button('Cancel'));
+  expect(writes).toHaveLength(2);
+  await user.click(button('Delete'));
+  await user.click(button('Delete monitor'));
+  expect(await screen.findByText('No monitors found.')).toBeVisible();
+  expect(writes).toHaveLength(3);
 });

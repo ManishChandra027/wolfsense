@@ -11,6 +11,7 @@ import NotFound from '../pages/NotFound.jsx';
 import AuthGuard from './AuthGuard.jsx';
 
 const Admin = lazy(() => import('../pages/Admin.jsx'));
+const AdminMonitors = lazy(() => import('../pages/AdminMonitors.jsx'));
 const AdminUsers = lazy(() => import('../pages/AdminUsers.jsx'));
 const Login = lazy(() => import('../pages/Login.jsx'));
 const Signup = lazy(() => import('../pages/Signup.jsx'));
@@ -50,6 +51,7 @@ export default function AppRouter() {
         <Route path={adminPath} element={<AdminLayout />}>
           <Route element={<Admin />}>
             <Route index element={null} />
+            <Route path="monitors" element={<AdminMonitors />} />
             <Route path="users" element={<AdminUsers />} />
           </Route>
         </Route>

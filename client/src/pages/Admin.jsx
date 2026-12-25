@@ -5,7 +5,7 @@ import { AuthError } from '../components/auth/AuthFormShell.jsx';
 import Button from '../components/common/Button.jsx';
 import Card from '../components/common/Card.jsx';
 import Loader from '../components/common/Loader.jsx';
-import { adminPath, adminUsersPath } from '../config/navigation.js';
+import { adminMonitorsPath, adminPath, adminUsersPath } from '../config/navigation.js';
 import { selectAuthUser } from '../features/auth/authSelector.js';
 import { useMonitorData } from '../hooks/useMonitorData.js';
 import { getAdminStats } from '../services/adminService.js';
@@ -36,9 +36,10 @@ export default function Admin() {
     <section className="grid min-w-0 gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Administration</h1>
-        <nav aria-label="Administration" className="flex gap-1">
+        <nav aria-label="Administration" className="flex flex-wrap gap-1">
           <NavLink end to={adminPath} className={tab}>Overview</NavLink>
           <NavLink to={adminUsersPath} className={tab}>Users</NavLink>
+          <NavLink to={adminMonitorsPath} className={tab}>Monitors</NavLink>
         </nav>
       </div>
       {loading && <Loader label="Loading statistics" />}

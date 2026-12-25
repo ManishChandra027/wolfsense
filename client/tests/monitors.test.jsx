@@ -432,3 +432,11 @@ it('explains global capacity exhaustion on resume', async () => {
   await user.click(await screen.findByRole('button', { name: 'Resume' }));
   expect(await screen.findByText('Global active monitor limit reached.')).toBeVisible();
 });
+
+it('explains an admin pause and disables owner resume', async () => {
+  handle = () => list([{ ...second, pausedByAdmin: true }]);
+  open();
+  expect(await screen.findByText(/Paused by an administrator/)).toBeVisible();
+  expect(button('Resume')).toBeDisabled();
+  expect(button('Edit')).toBeEnabled();
+});

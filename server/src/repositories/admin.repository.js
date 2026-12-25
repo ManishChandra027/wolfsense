@@ -38,3 +38,27 @@ export async function readAdminUsers({ search, status, limit, cursor }) {
   [suspended, search, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1]);
   return rows;
 }
+
+export async function readAdminMonitors({ search, owner, ownerId, status, limit, cursor }) {
+  const { rows } = await getPool().query(`
+    SELECT m.id, m.name, m.target_url AS "targetUrl", m.interval_seconds AS "intervalSeconds",
+      m.is_active AS "isActive", m.paused_by_admin AS "pausedByAdmin",
+      u.id AS "ownerId", u.full_name AS "ownerName", u.email AS "ownerEmail", u.is_suspended AS "ownerSuspended",
+      to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
+      CASE WHEN NOT m.is_active THEN 'paused' ELSE coalesce(lower(latest.outcome), 'pending') END AS status
+    FROM public.monitors m JOIN public.users u ON u.id = m.user_id
+    LEFT JOIN LATERAL (
+      SELECT outcome FROM public.monitor_checks
+      WHERE monitor_id = m.id AND target_revision = m.target_revision
+      ORDER BY checked_at DESC, id DESC LIMIT 1
+    ) latest ON true
+    WHERE ($1::text = '' OR strpos(lower(m.name), lower($1)) > 0 OR strpos(lower(m.target_url), lower($1)) > 0)
+      AND ($2::text = '' OR strpos(lower(u.full_name), lower($2)) > 0 OR strpos(lower(u.email), lower($2)) > 0)
+      AND ($3::uuid IS NULL OR m.user_id = $3)
+      AND ($4::text = 'all' OR ($4 = 'paused' AND NOT m.is_active) OR ($4 = 'admin-paused' AND m.paused_by_admin)
+        OR (m.is_active AND ($4 = 'active' OR $4 = coalesce(lower(latest.outcome), 'pending'))))
+      AND ($5::timestamptz IS NULL OR (m.created_at, m.id) < ($5, $6::uuid))
+    ORDER BY m.created_at DESC, m.id DESC LIMIT $7`,
+  [search, owner, ownerId ?? null, status, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1]);
+  return rows;
+}

@@ -63,6 +63,9 @@ try {
   await db.query('UPDATE users SET email_verified_at = now(), incident_email_alerts_enabled = true WHERE id = $1', [owner]);
   const signedIn = await post('login').send(normal).expect(200);
   const session = signedIn.headers['set-cookie'].map((cookie) => cookie.split(';')[0]);
+  const action = (id, verb, cookie = cookies) => request(app)[verb === 'delete' ? 'delete' : 'post'](
+    '/api/v1/admin/monitors/' + id + (verb === 'delete' ? '' : '/' + verb))
+    .set('Cookie', cookie).set('X-CSRF-Protection', '1');
   const change = (id = owner) => request(app).patch('/api/v1/admin/users/' + id + '/suspension')
     .set('X-CSRF-Protection', '1');
   const suspend = (isSuspended) => change().set('Cookie', cookies).send({ isSuspended });
@@ -81,9 +84,12 @@ try {
       ($1, 'Paused', 'https://example.com', false, NULL),
       ($2, 'Other', 'https://example.com', true, now()) RETURNING *`, [owner, adminId],
   );
+  migrate(1);
+  for (const existing of [first, second, paused, other]) existing.paused_by_admin = false;
+  assert.deepEqual((await db.query('SELECT * FROM monitors WHERE id = $1', [paused.id])).rows[0], paused);
   const read = (path) => request(app).get('/api/v1/admin/' + path);
   const asAdmin = (path) => read(path).set('Cookie', cookies);
-  for (const path of ['stats', 'users']) {
+  for (const path of ['stats', 'users', 'monitors']) {
     await read(path).expect(401);
     await read(path).set('Cookie', session).expect(403);
     await asAdmin(path).query({ unexpected: 1 }).expect(400);
@@ -135,6 +141,7 @@ try {
   assert.equal((await users({ status: 'active' })).users.length, 2);
   assert.deepEqual(await stats(), { totalUsers: 3, activeUsers: 2, suspendedUsers: 1,
     totalMonitors: 4, activeMonitors: 1, pausedMonitors: 3, activeMonitorLimit: env.MAX_ACTIVE_MONITORS_GLOBAL });
+  await action(first.id, 'resume').expect(403);
   assert.ok(running.signal.aborted);
   assert.equal(promote(normal.email), 1);
   assert.equal((await recordMonitorCheck(snapshot, result, 'SCHEDULED', randomUUID())).reason, 'MONITOR_PAUSED');
@@ -172,6 +179,47 @@ try {
   assert.equal((await monitor(first.id)).is_active, true);
   assert.equal((await recordMonitorCheck(snapshot, result, 'SCHEDULED', randomUUID(), running.signal)).status, 'discarded');
   running.release();
+  const monitors = async (query) => (await asAdmin('monitors').query(query).expect(200)).body.data;
+  const foundMonitor = await monitors({ search: 'FIRST', owner: 'Normal@', status: 'up' });
+  assert.equal(foundMonitor.monitors.length, 1);
+  assert.equal(foundMonitor.monitors[0].ownerId, owner);
+  assert.equal(foundMonitor.monitors[0].ownerEmail, normal.email);
+  assert.equal((await monitors({ search: 'example.com', ownerId: owner })).monitors.length, 2);
+  const firstPage = await monitors({ limit: 1 });
+  const rest = await monitors({ cursor: firstPage.pagination.nextCursor });
+  assert.equal(new Set([...firstPage.monitors, ...rest.monitors].map((item) => item.id)).size, 3);
+  await asAdmin('monitors').query({ ownerId: 'invalid' }).expect(400);
+  await asAdmin('monitors').query({ status: 'paused', cursor: firstPage.pagination.nextCursor }).expect(400);
+  for (const verb of ['pause', 'resume', 'delete']) {
+    await action(first.id, verb, session).expect(403);
+    await action(first.id, verb, '').expect(401);
+    await action(first.id, verb).send({ intervalSeconds: 60 }).expect(400);
+  }
+  const attempt = acquireMonitorExecution(first.id, 'MANUAL');
+  await action(first.id, 'pause').expect(200);
+  await action(first.id, 'pause').expect(200);
+  assert.ok(attempt.signal.aborted);
+  attempt.release();
+  assert.equal((await monitors({ status: 'admin-paused' })).monitors[0].id, first.id);
+  assert.equal(await reserveDueMonitor(first.id), undefined);
+  await api('patch', path).send({ pausedByAdmin: false }).expect(400);
+  await api('patch', path).send({ isActive: false, name: 'Renamed' }).expect(200);
+  assert.equal((await api('patch', path).send({ isActive: true, intervalSeconds: 60 }).expect(403)).body.code,
+    'MONITOR_ADMIN_PAUSED');
+  const limit = env.MAX_ACTIVE_MONITORS_GLOBAL;
+  env.MAX_ACTIVE_MONITORS_GLOBAL = 1;
+  await action(first.id, 'resume').expect(409);
+  assert.equal((await monitor(first.id)).paused_by_admin, true);
+  env.MAX_ACTIVE_MONITORS_GLOBAL = limit;
+  await action(first.id, 'resume').expect(200);
+  assert.equal((await monitor(first.id)).interval_seconds, first.interval_seconds);
+  assert.equal((await monitor(first.id)).paused_by_admin, false);
+  assert.equal((await api('get', path + '/checks').expect(200)).body.data.checks.length, 1);
+  await action(first.id, 'delete').expect(200);
+  await action(first.id, 'delete').expect(404);
+  assert.equal((await db.query('SELECT id FROM monitor_checks')).rowCount, 0);
+  assert.equal((await db.query('SELECT id FROM incidents')).rowCount, 0);
+  assert.equal((await stats()).totalMonitors, 2);
   const refresh = await post('refresh').set('Cookie', cookies).expect(200);
   assert.equal(refresh.body.data.user.role, 'ADMIN');
   await db.query("UPDATE users SET role = 'USER' WHERE email = $1", [email]);

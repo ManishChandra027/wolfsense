@@ -83,7 +83,7 @@ try {
       (SELECT count(*)::int FROM public.users) AS users,
       (SELECT count(*)::int FROM public.monitors) AS monitors
   `);
-  assert.deepEqual(identity, { name: 'wolfsense_monitor_api_test', port: Number(target.port), migrations: 13, users: 0, monitors: 0 });
+  assert.deepEqual(identity, { name: 'wolfsense_monitor_api_test', port: Number(target.port), migrations: 14, users: 0, monitors: 0 });
 
   stage = 'setup and health';
   await request(app).get(api + '/health').expect(200);
@@ -98,7 +98,7 @@ try {
   assert.equal(created.headers['cache-control'], 'no-store');
   const monitor = created.body.data.monitor;
   assert.deepEqual(Object.keys(monitor).sort(), [
-    'createdAt', 'id', 'intervalSeconds', 'isActive', 'name', 'targetUrl', 'updatedAt',
+    'createdAt', 'id', 'intervalSeconds', 'isActive', 'name', 'pausedByAdmin', 'targetUrl', 'updatedAt',
   ]);
   assert.equal(monitor.name, 'Production API');
   assert.equal(monitor.targetUrl, canonicalUrl);

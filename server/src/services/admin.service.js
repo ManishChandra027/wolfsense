@@ -1,16 +1,23 @@
 import { env } from '../config/env.js';
-import { readAdminStats, readAdminUsers } from '../repositories/admin.repository.js';
-import { encodeUserCursor } from '../validations/admin.validation.js';
+import { readAdminMonitors, readAdminStats, readAdminUsers } from '../repositories/admin.repository.js';
+import { encodeAdminCursor } from '../validations/admin.validation.js';
 
 export async function getAdminStats() {
   return { ...await readAdminStats(), activeMonitorLimit: env.MAX_ACTIVE_MONITORS_GLOBAL };
 }
 
-export async function listAdminUsers(filters) {
-  const rows = await readAdminUsers(filters);
+function page(rows, filters, key) {
   const { limit } = filters;
-  const users = rows.slice(0, limit);
+  const items = rows.slice(0, limit);
   const hasMore = rows.length > limit;
-  const nextCursor = hasMore ? encodeUserCursor(users.at(-1), filters) : null;
-  return { users, pagination: { limit, hasMore, nextCursor } };
+  const nextCursor = hasMore ? encodeAdminCursor(items.at(-1), filters) : null;
+  return { [key]: items, pagination: { limit, hasMore, nextCursor } };
+}
+
+export async function listAdminUsers(filters) {
+  return page(await readAdminUsers(filters), filters, 'users');
+}
+
+export async function listAdminMonitors(filters) {
+  return page(await readAdminMonitors(filters), filters, 'monitors');
 }

@@ -4,8 +4,10 @@ import { requireAdmin, requireAuth } from '../middleware/auth.middleware.js';
 import { requireCsrfProtection } from '../middleware/csrf.middleware.js';
 import { requireVerifiedUser } from '../middleware/requireVerifiedUser.middleware.js';
 import { validateBody } from '../middleware/validate-body.middleware.js';
-import { getAdminStats, listAdminUsers } from '../services/admin.service.js';
-import { parseUserQuery } from '../validations/admin.validation.js';
+import { getAdminStats, listAdminMonitors, listAdminUsers } from '../services/admin.service.js';
+import { manageMonitor } from '../services/monitor.service.js';
+import { validateDeleteMonitor, validateMonitorId } from '../validations/monitor.validation.js';
+import { parseMonitorQuery, parseUserQuery } from '../validations/admin.validation.js';
 import { changeSuspension } from '../services/suspension.service.js';
 import { ApiError } from '../utils/ApiError.js';
 
@@ -26,6 +28,23 @@ router.get('/admin/users', adminAccess, async (request, response) => {
   response.json({ success: true, message: 'Users retrieved.', data });
 });
 
+router.get('/admin/monitors', adminAccess, async (request, response) => {
+  const data = await listAdminMonitors(parseMonitorQuery(request.query));
+  response.json({ success: true, message: 'Monitors retrieved.', data });
+});
+
+const monitorAccess = [requireCsrfProtection, ...adminAccess, validateMonitorId, validateDeleteMonitor];
+for (const action of ['pause', 'resume']) {
+  router.post('/admin/monitors/:monitorId/' + action, monitorAccess, async (request, response) => {
+    const monitor = await manageMonitor(request.monitorId, action);
+    response.json({ success: true, message: 'Monitor updated.', data: { monitor } });
+  });
+}
+router.delete('/admin/monitors/:monitorId', monitorAccess, async (request, response) => {
+  await manageMonitor(request.monitorId, 'delete');
+  response.json({ success: true, message: 'Monitor deleted.' });
+});
+
 router.patch('/admin/users/:userId/suspension', requireCsrfProtection, adminAccess,
   validateSuspension, async (request, response) => {
     const { userId } = request.params;
@@ -34,9 +53,9 @@ router.patch('/admin/users/:userId/suspension', requireCsrfProtection, adminAcce
     response.json({ success: true, message: 'Suspension status saved.', data: { user } });
   });
 
-router.use('/admin/users', (error, request, _response, next) => {
+router.use('/admin', (error, request, _response, next) => {
   if (!request.route && error instanceof URIError && error.status === 400) {
-    return next(new ApiError(400, 'Invalid user ID.', 'VALIDATION_ERROR'));
+    return next(new ApiError(400, 'Invalid resource ID.', 'VALIDATION_ERROR'));
   }
   next(error);
 });

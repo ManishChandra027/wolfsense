@@ -194,7 +194,7 @@ wolf exec -T backend nft list chain inet wolfsense output
 sudo docker ps --format 'table {{.Names}}\t{{.Ports}}'
 ```
 
-Expect healthy db and API, migration exit 0, 13 ledger entries at this revision,
+Expect healthy db and API, migration exit 0, 14 ledger entries at this revision,
 two false permissions, UID 1000, zero effective capabilities, no-new-privileges
 and only 127.0.0.1:8080 published. Stop if any check fails. Never bypass a
 failed firewall or grant the API superuser privileges.

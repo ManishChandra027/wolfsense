@@ -15,6 +15,15 @@ Both endpoints require a verified administrator and return uncached responses. A
 - `GET /admin/users` accepts optional `search` (literal case-insensitive name or email substring, up to 254 characters), `status` (`all`, `active`, `suspended`), `limit` (1–20, default 10) and `cursor`. Rows are newest first, ordered by registration time and UUID. Pass `data.pagination.nextCursor` with the same search and status for the next page.
 - Each entry in `data.users` includes the public user fields, UTC `createdAt`, `totalMonitors` and `activeMonitors`. Treat search terms and cursors as private account information.
 
+## Admin monitor management
+
+Verified administrators use `/admin/monitors` in the dashboard. The following API paths use the same session and CSRF requirements as the suspension endpoint for writes.
+
+- `GET /admin/monitors` returns `data.monitors` and cursor pagination. Supports `search` for monitor name or URL, `owner` for owner name or email, exact `ownerId`, `limit` (1–20, default 10), `cursor` and `status` (all, active, paused, admin-paused, pending, up, down or unknown). Use the same filters between pages. Active status reflects the latest stored observation for the current target revision.
+- `POST /admin/monitors/:monitorId/pause` enforces an administrator pause, including on an already paused monitor. Normal owner edits preserve the restriction. Owner resume returns `403 MONITOR_ADMIN_PAUSED`.
+- `POST /admin/monitors/:monitorId/resume` checks suspension and global capacity before atomically clearing the restriction and activating the monitor.
+- `DELETE /admin/monitors/:monitorId` permanently removes the monitor and its history and incidents. All three actions take no body or an empty JSON object. No admin URL or interval editing is supported.
+
 ## Account suspension
 
 `PATCH /admin/users/:userId/suspension` requires a verified administrator session, a UUID and the usual CSRF header. Send only `{"isSuspended":true}` to suspend or `{"isSuspended":false}` to reactivate. A successful request returns 200 with `data.user.id` and `data.user.isSuspended`. Repeating the current state has no effect.
