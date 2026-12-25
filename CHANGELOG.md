@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.0.0 (release candidate)
+
+- Added verified administrator promotion, protected usage and management screens, suspension, enforced monitor pauses and global application settings.
+- Enforced configurable monitor quotas during concurrent creation and activation.
+- Added automatic sign-in after registration, dashboard and recent-check refinements, and an access denied page.
+- Requires PostgreSQL migrations 12–15. Follow the [V3 upgrade guide](docs/v4-upgrade.md) before deployment. Production verification and tagging are pending.
+
 ## 3.0.0
 
 Containerized deployment for local demonstrations and a single EC2 host.

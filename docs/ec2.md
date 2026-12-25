@@ -1,5 +1,7 @@
 # WolfSense on one Ubuntu EC2 instance
 
+Already running V3? Follow the [V4 upgrade and recovery guide](v4-upgrade.md) instead of repeating initial setup.
+
 The [live application](https://wolfsense.online/) uses a single EC2 host.
 These instructions cover a fresh deployment. Use a dedicated host and an
 unused subdomain. Keep existing sites and DNS records separate.

@@ -1,5 +1,19 @@
 # Deployment readiness
 
+## V4.0.0 candidate
+
+Based on 6040f84, including the committed signup, dashboard and access-denied changes after Tasks 01–06. [Manual upgrade and acceptance checklist](v4-upgrade.md). No EC2 deployment or tag yet.
+
+During final QA, 315 server tests across 14 files and 111 client tests across six files passed, plus frontend lint and production build. The first server run had one stale monitor-list count mock. After adding the missing fixture the same selection passed. The live PostgreSQL admin suite also passed.
+
+An isolated PostgreSQL 18 cluster used the production initialization script and private ledger. Applied 1–11, seeded synthetic rows, dumped and restored to a second database and migrated the source through 12–15. Compared all original fields on users, auth sessions, monitors and incidents. Checked defaults, runtime transaction rollback, restricted role updates and settings delete privileges.
+
+Validated base Compose configuration and ran the merged production configuration locally with synthetic credentials. Built both images, initialized 15 migrations, checked HTTP 200 for frontend, health and readiness, private API/database ports, loopback frontend, default-drop metadata filtering and quota overrides 3/17. The runtime rejected insertion of a preverified user. Separate allowed insert and verification updates succeeded. Compose CLI promotion and disabled registration survived database, backend and frontend restarts.
+
+Local Chrome automation extended the integrated fixture with disposable accounts, simulated SMTP and simulated check results. Verified 1440 px light and 375 px dark sessions, signup and verification, normal-user denial, admin overview, settings switches, empty monitor list, suspension and reactivation dialogs, disabled creation, quota display, history, cross-tab logout and sign-in. Browser coverage was selective. Admin monitor mutations, pending and failed requests also have component or API coverage. No live SMTP, external checks, production TLS/WSS or visual review of every state.
+
+Earlier task checks reviewed separately include concurrent quota enforcement, scheduler restoration, transactional check persistence, incident lifecycle and notification suppression. These historical results are not additional final-run tests.
+
 ## V3 release verification
 
 The operator confirmed manual deployment verification on EC2. Public checks

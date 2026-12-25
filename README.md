@@ -8,7 +8,16 @@ WolfSense is a web app for checking HTTP and HTTPS endpoints. It records when a 
 
 When an API or website becomes slow, a single request only tells you what is happening now. WolfSense keeps a short history so you can compare recent results, see when problems started, and separate results for an old URL from those for its replacement.
 
-Version 3.0.0 packages the application with Docker Compose for local demonstrations and a single Ubuntu EC2 host. The production configuration keeps outbound checks and incident emails disabled. Account verification and recovery use SMTP separately.
+The 4.0.0 candidate adds administrator controls to the existing Docker Compose deployment. [Upgrade from V3, verify and recover](docs/v4-upgrade.md). Live verification is pending. Production keeps outbound checks and incident emails disabled. Account verification and recovery use SMTP separately.
+
+## Administration
+
+Promote an existing verified, unsuspended account with the [environment-specific CLI](docs/database.md#administrator-access). Reload the dashboard. The server checks the current database role on protected requests. Signed-in regular users see Access denied at `/admin`.
+
+- `/admin` shows usage and capacity. In `/admin/users`, suspension pauses active monitors and blocks monitoring actions. Users retain login, history and deletion access. Reactivation leaves monitors paused.
+- `/admin/monitors` supports search, owner and status filters, enforced pauses, resume and confirmed permanent deletion with history. Only an administrator can lift an admin pause. Resume respects suspension and capacity.
+- `/admin/settings` persists switches for registration, checks and incident emails. All start on. Authentication emails remain separate. Disabling monitoring preserves individual states. Re-enabling skips missed intervals. Email delivery still requires user opt-in and server support.
+- Set positive integers `MAX_MONITORS_PER_USER` (default 2 saved, including paused) and `MAX_ACTIVE_MONITORS_GLOBAL` (default 20 active) in the backend environment or Compose env file. Existing records survive lower limits. New allocations use database locks. Manual checks retain the one-minute cooldown and target safety checks.
 
 ## Features
 

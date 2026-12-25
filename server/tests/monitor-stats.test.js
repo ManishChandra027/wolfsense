@@ -61,6 +61,7 @@ beforeEach(async () => {
   logs.length = 0;
   result = { from, to, summary: emptyCounts, monitors: [], series: [{ bucketStart, metrics: null }] };
   query.mockReset().mockImplementation(async (sql, params) => {
+    if (sql.includes('count(*)::integer AS count FROM public.monitors')) return { rows: [{ count: 0 }] };
     if (sql === monitorStatsSql) return { rows: [params[0] === owner ? result : { ...result, monitors: [] }] };
     if (sql.includes('JOIN public.users')) return { rows: [{ id: params[1], isEmailVerified: verified }] };
     return { rows: [] };
