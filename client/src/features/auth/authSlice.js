@@ -5,8 +5,8 @@ const authSlice = createSlice({
   initialState: { status: 'unknown', user: null },
   reducers: {
     sessionAuthenticated: {
-      prepare({ id, fullName, email, isEmailVerified }) {
-        return { payload: { id, fullName, email, isEmailVerified } };
+      prepare({ id, fullName, email, isEmailVerified, role }) {
+        return { payload: { id, fullName, email, isEmailVerified, role } };
       },
       reducer(_state, { payload }) {
         return { status: 'authenticated', user: payload };

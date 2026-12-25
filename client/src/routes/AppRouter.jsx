@@ -1,6 +1,8 @@
 import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { alertsPath, dashboardPath, incidentsPath, legacyAnalyticsPath, monitorsPath, plannedModules, settingsPath } from '../config/navigation.js';
+import { adminPath, alertsPath, dashboardPath, incidentsPath, legacyAnalyticsPath, monitorsPath, plannedModules, settingsPath } from '../config/navigation.js';
+import AdminLayout from '../layouts/AdminLayout.jsx';
+import Admin from '../pages/Admin.jsx';
 import AuthLayout from '../layouts/AuthLayout.jsx';
 import DashboardLayout from '../layouts/DashboardLayout.jsx';
 import MainLayout from '../layouts/MainLayout.jsx';
@@ -44,6 +46,9 @@ export default function AppRouter() {
         </Route>
       </Route>
       <Route element={<AuthGuard access="verified" />}>
+        <Route path={adminPath} element={<AdminLayout />}>
+          <Route index element={<Admin />} />
+        </Route>
         <Route path={dashboardPath} element={<DashboardLayout />}>
           <Route index element={<Dashboard />} />
           <Route path={monitorsPath} element={<Monitors />} />

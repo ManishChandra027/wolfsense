@@ -7,8 +7,8 @@ export function publicUser(user) {
       typeof user.isEmailVerified !== 'boolean') {
     throw new PublicApiError(normalizeApiError());
   }
-  const { id, fullName, email, isEmailVerified } = user;
-  return { id, fullName, email, isEmailVerified };
+  const { id, fullName, email, isEmailVerified, role } = user;
+  return { id, fullName, email, isEmailVerified, role };
 }
 
 async function request(method, url, data, returnsUser = false) {

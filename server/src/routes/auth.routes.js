@@ -7,7 +7,7 @@ import {
   forgotPasswordLimits, loginLimits, logoutLimits, passwordChangeLimits, profileLimits, refreshLimits, resetOtpLimits, resetPasswordLimits,
   verificationAttemptLimits, verificationSendLimits,
 } from '../middleware/auth-rate-limit.middleware.js';
-import { requireAuth } from '../middleware/auth.middleware.js';
+import { requireAdmin, requireAuth } from '../middleware/auth.middleware.js';
 import { requireCsrfProtection } from '../middleware/csrf.middleware.js';
 import { requireVerifiedUser } from '../middleware/requireVerifiedUser.middleware.js';
 import {
@@ -43,6 +43,7 @@ router.post(
 );
 
 router.get('/auth/me', requireAuth, me);
+router.get('/auth/admin', requireAuth, requireVerifiedUser, requireAdmin, me);
 router.patch('/auth/profile', requireCsrfProtection, profileLimits.process, profileLimits.ip,
   requireAuth, profileLimits.account, requireVerifiedUser, validateProfile, patchProfile);
 router.post('/auth/change-password', requireCsrfProtection, passwordChangeLimits.process, passwordChangeLimits.ip,

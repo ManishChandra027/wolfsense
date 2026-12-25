@@ -16,12 +16,13 @@ All paths below are relative to `/api/v1`. Browser clients use the same origin a
 
 ## Authentication and account
 
-An active access cookie is checked against a live database session. Session-protected routes can return `401 AUTH_REQUIRED`, `INVALID_ACCESS_TOKEN`, `ACCESS_TOKEN_EXPIRED`, or `SESSION_INVALID`. Verified routes also return `403 EMAIL_NOT_VERIFIED`. Public user objects contain `id`, `fullName`, `email`, and `isEmailVerified`.
+An active access cookie is checked against a live database session. Session-protected routes can return `401 AUTH_REQUIRED`, `INVALID_ACCESS_TOKEN`, `ACCESS_TOKEN_EXPIRED`, or `SESSION_INVALID`. Verified routes also return `403 EMAIL_NOT_VERIFIED`. Public user objects contain `id`, `fullName`, `email`, `isEmailVerified`, and `role` (`USER` or `ADMIN`). Registration and profile edits reject role inputs.
 
 | Request | Access | Input | Success | Other errors |
 | --- | --- | --- | --- | --- |
 | `POST /auth/register` | Public | `fullName`, `email`, `password` | `201`, `data.user`, initially unverified | `409 EMAIL_ALREADY_REGISTERED` |
 | `POST /auth/login` | Public | `email` and `password` | `200`, `data.user`, sets access and refresh cookies | `401 INVALID_CREDENTIALS` |
+| `GET /auth/admin` | Verified administrator | None | `200`, `data.user` | Shared session errors, `403 ADMIN_REQUIRED` |
 | `GET /auth/me` | Active session | None | `200`, `data.user` | Shared session errors |
 | `POST /auth/refresh` | Refresh cookie | No body needed | `200`, `data.user`, rotates both cookies | `401 REFRESH_REQUIRED`, `INVALID_REFRESH_TOKEN`, `SESSION_INVALID`, or `REFRESH_TOKEN_REUSED` |
 | `POST /auth/logout` | Refresh or active access cookie, optional | No body needed | `200`, clears both cookies. Revokes the identified session when present. | `500 INTERNAL_SERVER_ERROR` if revocation fails |
@@ -58,7 +59,8 @@ X-CSRF-Protection: 1
       "id": "a5ec5cc0-11d2-4d71-b05f-70cedc77d159",
       "fullName": "Casey Example",
       "email": "casey@example.test",
-      "isEmailVerified": false
+      "isEmailVerified": false,
+      "role": "USER"
     }
   }
 }

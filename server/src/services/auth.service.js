@@ -58,6 +58,7 @@ export async function loginUser({ email, password }) {
         id: current.id,
         fullName: current.fullName,
         email: current.email,
+        role: current.role,
         isEmailVerified: current.emailVerifiedAt !== null,
       },
       accessToken,

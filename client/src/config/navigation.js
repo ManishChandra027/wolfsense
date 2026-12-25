@@ -1,9 +1,10 @@
 import {
   Bell, Bot, FileText, GitBranch, HeartPulse, LayoutDashboard,
-  ListTodo, Plug, Radio, Server, Settings,
+  ListTodo, Plug, Radio, Server, Settings, Shield,
 } from 'lucide-react';
 import { matchPath } from 'react-router-dom';
 
+export const adminPath = '/admin';
 export const dashboardPath = '/dashboard';
 export const monitorsPath = '/dashboard/monitors';
 export const incidentsPath = '/dashboard/incidents';
@@ -21,6 +22,7 @@ export const navigationGroups = [
       },
       { path: incidentsPath, label: 'Incidents', Icon: ListTodo, status: 'available' },
       { path: alertsPath, label: 'Alerts', Icon: Bell, status: 'available' },
+      { path: adminPath, label: 'Admin Panel', Icon: Shield, status: 'available', adminOnly: true },
       { path: settingsPath, label: 'Settings', Icon: Settings, status: 'available' },
     ],
   },

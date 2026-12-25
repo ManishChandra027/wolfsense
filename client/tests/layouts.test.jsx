@@ -9,6 +9,7 @@ import ThemeProvider from '../src/context/ThemeProvider.jsx';
 import { sessionAuthenticated, sessionChecking, sessionEnded, sessionUnavailable } from '../src/features/auth/authSlice.js';
 
 const account = {
+  role: 'USER',
   id: 'layout-test-user',
   fullName: 'Layout Test User',
   email: 'layout@example.test',
@@ -210,4 +211,27 @@ it('uses confirmed account information, account settings, and the saved theme wi
   await user.click(settings);
   expect(await heading('Settings')).toBeVisible();
   expect(document.documentElement.dataset.theme).toBe('dark');
+});
+
+it.each([
+  [sessionChecking(), 'Checking your session'],
+  [sessionUnavailable(), 'Session unavailable'],
+  [sessionEnded(), 'Sign in'],
+  [sessionAuthenticated({ ...account, role: 'ADMIN', isEmailVerified: false }), 'Verify your email'],
+  [sessionAuthenticated(account), 'Overview'],
+])('protects /admin and hides its navigation for %s', async (action, title) => {
+  renderRoute('/admin', action);
+  expect(await heading(title)).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Admin Panel', hidden: true })).toBeNull();
+  expect(screen.queryByText('Administrator access')).toBeNull();
+});
+
+it('opens the admin panel from the sidebar and redirects on role loss', async () => {
+  const { user } = renderRoute('/dashboard', sessionAuthenticated({ ...account, role: 'ADMIN' }));
+  await user.click(within(dashboardNav()).getByRole('link', { name: 'Admin Panel' }));
+  expect(await heading('Administrator access')).toBeVisible();
+  expect(screen.getByText('Administrator access')).toBeVisible();
+  act(() => { store.dispatch(sessionAuthenticated(account)); });
+  expect(await heading('Overview')).toBeVisible();
+  expect(screen.queryByText('Administrator access')).toBeNull();
 });
