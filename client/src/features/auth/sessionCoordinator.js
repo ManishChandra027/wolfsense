@@ -216,6 +216,9 @@ function withConfirmedWrite(snapshot, work, { signal, restoreOnExpiry = false } 
     } catch (error) {
       isCurrent(snapshot);
       const normalized = normalizeApiError(error);
+      if (normalized.code === 'ACCOUNT_SUSPENDED') {
+        store.dispatch(sessionAuthenticated({ ...currentUser(), isSuspended: true }));
+      }
       if (restoreOnExpiry && canRecover(normalized)) {
         // Confirm the session, but never replay a mutation.
         await confirmAccount(snapshot, true, true);

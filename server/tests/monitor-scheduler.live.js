@@ -161,7 +161,7 @@ async function verify() {
     const paused = await seed(owner, 'paused', { legacy: true, active: false });
     migrate('up', 1);
     assert.equal((await rows('SELECT count(*)::int AS n FROM public.pgmigrations'))[0].n, 9);
-    migrate('up', 2);
+    migrate('up', 4);
     assert.equal((await config(active)).due, true);
     assert.equal((await config(paused)).next, null);
     const [{ indexdef: dueIndex }, { indexdef: retentionIndex }] = await rows(`SELECT indexdef FROM pg_indexes
@@ -311,7 +311,7 @@ async function verify() {
     const savedChecks = await rows('SELECT * FROM public.monitor_checks ORDER BY id');
     const savedAuth = await rows('SELECT id, user_id FROM public.auth_sessions ORDER BY id');
     const savedUsers = await rows('SELECT id, email, email_verified_at FROM public.users ORDER BY id');
-    migrate('down', 3);
+    migrate('down', 5);
     assert.deepEqual(await snapshot(), savedConfigs);
     assert.deepEqual(await rows('SELECT * FROM public.monitor_checks ORDER BY id'), savedChecks);
     assert.deepEqual(await rows('SELECT id, user_id FROM public.auth_sessions ORDER BY id'), savedAuth);
@@ -319,13 +319,13 @@ async function verify() {
     await assert.rejects(db.query('SELECT next_check_at FROM public.monitors'), { code: '42703' });
     assert.deepEqual(await rows(`SELECT indexname FROM pg_indexes
       WHERE indexname IN ('monitors_next_check_idx', 'monitor_checks_expiration_idx')`), []);
-    migrate('up', 3);
+    migrate('up', 5);
     assert.deepEqual(await snapshot(), savedConfigs);
     assert.deepEqual(await rows('SELECT * FROM public.monitor_checks ORDER BY id'), savedChecks);
     assert.deepEqual(await rows('SELECT id, user_id FROM public.auth_sessions ORDER BY id'), savedAuth);
     assert.deepEqual(await rows('SELECT id, email, email_verified_at FROM public.users ORDER BY id'), savedUsers);
     assert.equal((await config(paused)).next, null);
-    console.log('Live scheduler passed eleven migrations, schedule lifecycle, atomic reservation, shared guards, retention, server restart and shutdown, rollback and reapplication.');
+    console.log('Live scheduler passed thirteen migrations, schedule lifecycle, atomic reservation, shared guards, retention, server restart and shutdown, rollback and reapplication.');
   } catch (error) {
     console.error('Scheduler verification failed at ' + stage + ' (' + (error.code ?? error.name) + ').');
     const location = error.stack?.match(/monitor-scheduler\.live\.js:\d+:\d+/)?.[0];

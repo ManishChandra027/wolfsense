@@ -1,4 +1,9 @@
 // Run from server/ against an empty, disposable PostgreSQL 18 database.
+import { randomUUID } from 'node:crypto';
+import { findIncidentEmail } from '../src/repositories/incident.repository.js';
+import { findOwnerMonitorCheckSnapshot, listDueMonitorIds, reserveDueMonitor } from '../src/repositories/monitor.repository.js';
+import { recordMonitorCheck } from '../src/services/monitor-check.service.js';
+import { acquireMonitorExecution } from '../src/services/monitor-execution.service.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -31,10 +36,13 @@ try {
     VALUES ('old@example.test', 'Existing User', 'fixture') RETURNING *`);
   migrate(1);
   assert.deepEqual((await db.query('SELECT * FROM users')).rows, [{ ...original, role: 'USER' }]);
+  migrate(1);
+  assert.deepEqual((await db.query('SELECT * FROM users')).rows, [{ ...original, role: 'USER', is_suspended: false }]);
   await assert.rejects(db.query("UPDATE users SET role = 'ROOT'"), { code: '23514' });
   await assert.rejects(db.query('UPDATE users SET role = NULL'), { code: '23502' });
   const credentials = { email, password: 'disposable test password' };
   const signup = await post('register').send({ ...credentials, fullName: 'Admin Test' }).expect(201);
+  assert.equal(signup.body.data.user.isSuspended, false);
   assert.equal(signup.body.data.user.role, 'USER');
   assert.equal(promote('missing@example.test'), 1);
   assert.equal(promote(email), 1);
@@ -48,11 +56,92 @@ try {
   assert.equal(promote('  ' + email.toUpperCase() + ' '), 0);
   assert.equal(promote(email), 0);
   assert.equal((await check().expect(200)).body.data.user.role, 'ADMIN');
+  const adminId = login.body.data.user.id;
+  const normal = { email: 'normal@example.test', password: credentials.password };
+  const registered = await post('register').send({ ...normal, fullName: 'Test Owner' }).expect(201);
+  const owner = registered.body.data.user.id;
+  await db.query('UPDATE users SET email_verified_at = now(), incident_email_alerts_enabled = true WHERE id = $1', [owner]);
+  const signedIn = await post('login').send(normal).expect(200);
+  const session = signedIn.headers['set-cookie'].map((cookie) => cookie.split(';')[0]);
+  const change = (id = owner) => request(app).patch('/api/v1/admin/users/' + id + '/suspension')
+    .set('X-CSRF-Protection', '1');
+  const suspend = (isSuspended) => change().set('Cookie', cookies).send({ isSuspended });
+  await change().send({ isSuspended: true }).expect(401);
+  await change().set('Cookie', session).send({ isSuspended: true }).expect(403);
+  await change(adminId).set('Cookie', cookies).send({ isSuspended: true }).expect(403);
+  await change(randomUUID()).set('Cookie', cookies).send({ isSuspended: true }).expect(404);
+  await change('%E0%A4%A').set('Cookie', cookies).send({ isSuspended: true }).expect(400);
+  await change('invalid').set('Cookie', cookies).send({ isSuspended: true }).expect(400);
+  await change().set('Cookie', cookies).send({ isSuspended: 'true' }).expect(400);
+  await change().set('Cookie', cookies).send({ isSuspended: true, role: 'ADMIN' }).expect(400);
+  const { rows: [first, second, paused, other] } = await db.query(
+    `INSERT INTO monitors (user_id, name, target_url, is_active, next_check_at) VALUES
+      ($1, 'First', 'https://example.com', true, now()),
+      ($1, 'Second', 'https://example.com', true, now()),
+      ($1, 'Paused', 'https://example.com', false, NULL),
+      ($2, 'Other', 'https://example.com', true, now()) RETURNING *`, [owner, adminId],
+  );
+  const snapshot = await findOwnerMonitorCheckSnapshot(owner, first.id);
+  const result = { outcome: 'UP', statusCode: 200, durationMs: 5, responseTimeMs: 4,
+    failureCode: null, checkedAt: new Date().toISOString() };
+  const saved = await recordMonitorCheck(snapshot, result, 'MANUAL', randomUUID());
+  assert.equal(saved.status, 'stored');
+  const { rows: [incident] } = await db.query(
+    "INSERT INTO incidents (monitor_id, target_revision, status, started_at) VALUES ($1, 1, 'OPEN', now()) RETURNING id",
+    [first.id],
+  );
+  assert.ok(await findIncidentEmail(incident.id));
+  // A failed cancellation must roll back both the owner flag and monitor pause.
+  await db.query(`CREATE FUNCTION reject_cancel() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'fixture'; END; $$;
+    CREATE TRIGGER reject_cancel BEFORE UPDATE ON incidents FOR EACH ROW EXECUTE FUNCTION reject_cancel()`);
+  await suspend(true).expect(500);
+  await db.query('DROP TRIGGER reject_cancel ON incidents');
+  assert.equal((await db.query('SELECT is_suspended FROM users WHERE id = $1', [owner])).rows[0].is_suspended, false);
+  assert.equal((await db.query('SELECT is_active FROM monitors WHERE id = $1', [first.id])).rows[0].is_active, true);
+  const running = acquireMonitorExecution(first.id, 'SCHEDULED');
+  await suspend(true).expect(200);
+  await suspend(true).expect(200);
+  assert.ok(running.signal.aborted);
+  assert.equal(promote(normal.email), 1);
+  assert.equal((await recordMonitorCheck(snapshot, result, 'SCHEDULED', randomUUID())).reason, 'MONITOR_PAUSED');
+  assert.equal(await findIncidentEmail(incident.id), undefined);
+  assert.deepEqual((await db.query('SELECT status, end_reason FROM incidents')).rows,
+    [{ status: 'CANCELLED', end_reason: 'MONITOR_PAUSED' }]);
+  const monitor = async (id) => (await db.query('SELECT * FROM monitors WHERE id = $1', [id])).rows[0];
+  assert.deepEqual(await monitor(paused.id), paused);
+  assert.deepEqual(await monitor(other.id), other);
+  assert.deepEqual(await listDueMonitorIds(10, []), [other.id]);
+  assert.equal(await reserveDueMonitor(first.id), undefined);
+  assert.equal((await monitor(second.id)).next_check_at, null);
+  const api = (method, path) => request(app)[method]('/api/v1/' + path)
+    .set('Cookie', session).set('X-CSRF-Protection', '1');
+  const path = 'monitors/' + first.id;
+  for (const call of [api('post', 'monitors').send({ name: 'Test', targetUrl: 'https://example.com' }),
+    api('patch', path).send({ name: 'Edited' }), api('patch', path).send({ isActive: true }),
+    api('post', path + '/checks').send({ attemptId: randomUUID() })]) {
+    assert.equal((await call.expect(403)).body.code, 'ACCOUNT_SUSPENDED');
+  }
+  await api('get', 'monitors').expect(200);
+  await api('get', 'incidents').expect(200);
+  assert.equal((await api('get', path + '/checks').expect(200)).body.data.checks.length, 1);
+  await api('delete', 'monitors/' + second.id).expect(200);
+  assert.equal((await post('login').send(normal).expect(200)).body.data.user.isSuspended, true);
+  assert.equal((await post('refresh').set('Cookie', session).expect(200)).body.data.user.isSuspended, true);
+  await suspend(false).expect(200);
+  await suspend(false).expect(200);
+  assert.equal((await api('get', 'auth/me').expect(200)).body.data.user.isSuspended, false);
+  assert.equal(await findIncidentEmail(incident.id), undefined);
+  assert.equal((await monitor(first.id)).is_active, false);
+  await api('patch', path).send({ isActive: true }).expect(200);
+  assert.equal((await monitor(first.id)).is_active, true);
+  assert.equal((await recordMonitorCheck(snapshot, result, 'SCHEDULED', randomUUID(), running.signal)).status, 'discarded');
+  running.release();
   const refresh = await post('refresh').set('Cookie', cookies).expect(200);
   assert.equal(refresh.body.data.user.role, 'ADMIN');
   await db.query("UPDATE users SET role = 'USER' WHERE email = $1", [email]);
   await check().expect(403);
-  console.log('Admin migration, promotion, session and authorization checks passed.');
+  console.log('Admin migration, suspension, promotion, session and authorization checks passed.');
 } finally {
   await closeDatabasePool();
 }

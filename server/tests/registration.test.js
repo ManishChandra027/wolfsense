@@ -89,6 +89,7 @@ describe('POST /api/v1/auth/register', () => {
     ['oversized password', { ...credentials, password: '🐺'.repeat(129) }, 'password'],
     ['invalid Unicode password', { ...credentials, password: 'invalid-password-\uD800' }, 'password'],
     ['non-object body', [], 'body'],
+    ['suspension', { ...credentials, isSuspended: false }, 'body'],
     ['role escalation', { ...credentials, role: 'ADMIN' }, 'body'],
     ['unexpected field', { ...credentials, 'private-key-marker': 'private-value-marker' }, 'body'],
   ])('rejects %s before hitting the database', async (_label, body, field) => {

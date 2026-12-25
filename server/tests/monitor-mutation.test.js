@@ -56,7 +56,7 @@ beforeEach(async () => {
   resolve4.mockReset().mockResolvedValue(['8.8.8.8']);
   resolve6.mockReset().mockResolvedValue(['2606:4700::1111']);
   query.mockReset().mockImplementation(async (sql, params) => {
-    if (sql.includes('JOIN public.users')) return { rows: [owner] };
+    if (sql.includes('JOIN public.users') || sql.includes('FROM public.users')) return { rows: [owner] };
     if (sql.includes('FOR NO KEY UPDATE')) return { rows: saved ? [{ ...saved }] : [] };
     if (sql.startsWith('UPDATE public.incidents')) return { rows: [] };
     if (sql.startsWith('SELECT 1 FROM public.monitors')) return { rowCount: Number(Boolean(saved)) };
@@ -88,7 +88,7 @@ it.each([
   expect(response.headers['cache-control']).toBe('no-store');
   expect(response.body).toEqual({ success: true, message: 'Monitor updated successfully.',
     data: { monitor: { ...initial, ...changes, updatedAt } } });
-  const [sql, params] = query.mock.lastCall;
+  const [sql, params] = query.mock.calls.find(([sql]) => sql.startsWith('UPDATE public.monitors'));
   expect(sql).toContain(`SET ${clauses},`);
   expect(sql).toContain('updated_at = clock_timestamp()');
   const publicColumns = sql.split(' RETURNING ')[1];
@@ -96,7 +96,8 @@ it.each([
   expect(sql).toContain('WHERE id = $1 AND user_id = $2 RETURNING id, name');
   expect(params.slice(0, 2)).toEqual([id, owner.id]);
   expect(resolve4).not.toHaveBeenCalled();
-  expect(connect).not.toHaveBeenCalled();
+  expect(query.mock.calls[2][0]).toContain('FROM public.users WHERE id = $1 FOR NO KEY UPDATE');
+  expect(query.mock.lastCall).toEqual(['COMMIT']);
 });
 
 it.each([
@@ -117,9 +118,9 @@ it('checks ownership before DNS, stores the canonical URL and keeps sensitive da
   expect(query.mock.calls[1]).toEqual(['SELECT 1 FROM public.monitors WHERE id = $1 AND user_id = $2', [id, owner.id]]);
   expect(query.mock.invocationCallOrder[1]).toBeLessThan(resolve4.mock.invocationCallOrder[0]);
   expect(resolve4.mock.invocationCallOrder[0]).toBeLessThan(connect.mock.invocationCallOrder[0]);
-  expect(query.mock.calls[3][0]).toContain('WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE');
-  expect(query.mock.calls[4][1]).toEqual([id, owner.id, 'https://example.com/status?probe=private-value']);
-  expect(query.mock.calls[5][1]).toEqual([id, 'TARGET_CHANGED']);
+  expect(query.mock.calls[4][0]).toContain('WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE');
+  expect(query.mock.calls[5][1]).toEqual([id, owner.id, 'https://example.com/status?probe=private-value']);
+  expect(query.mock.calls[6][1]).toEqual([id, 'TARGET_CHANGED']);
   expect(query.mock.lastCall).toEqual(['COMMIT']);
   expect(logs.map(JSON.parse)).toContainEqual(expect.objectContaining({ path: base + '/:monitorId', statusCode: 200 }));
   expect(logs.join('')).not.toMatch(/raw-query|private-value|Private monitor fixture|620da947/);

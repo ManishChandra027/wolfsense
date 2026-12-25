@@ -10,12 +10,17 @@ import { validateMonitorTarget } from '../utils/monitorUrl.js';
 import { monitorUpdated } from './monitor-live.service.js';
 import { cancelForMonitorUpdate } from './incident.service.js';
 
+export function assertMonitoringAllowed(owner) {
+  if (!owner) throw new ApiError(401, 'Session is invalid or expired.', 'SESSION_INVALID');
+  if (owner.isSuspended) throw new ApiError(403, 'Monitoring is suspended for this account.', 'ACCOUNT_SUSPENDED');
+}
+
 export async function createMonitor(userId, { name, targetUrl, intervalSeconds }) {
   const canonicalUrl = await validateMonitorTarget(targetUrl);
 
   const created = await withTransaction(async (client) => {
     const owner = await lockMonitorOwner(client, userId);
-    if (!owner) throw new ApiError(401, 'Session is invalid or expired.', 'SESSION_INVALID');
+    assertMonitoringAllowed(owner);
     if (!owner.isEmailVerified) throw new ApiError(403, 'Verify your email to continue.', 'EMAIL_NOT_VERIFIED');
 
     // Read the count in a fresh READ COMMITTED snapshot after the owner lock is granted.
@@ -62,19 +67,15 @@ async function applyUpdate(userId, monitorId, input) {
     if (!await ownerMonitorExists(userId, monitorId)) throw monitorNotFound();
     changes = { ...input, targetUrl: await validateMonitorTarget(input.targetUrl) };
   }
-  if (changes.isActive === false || Object.hasOwn(changes, 'targetUrl')) {
-    return withTransaction(async (client) => {
-      const previous = await findOwnerMonitorCheckSnapshot(userId, monitorId, client);
-      if (!previous) throw monitorNotFound();
-      const monitor = await updateOwnerMonitor(userId, monitorId, changes, client);
-      if (!monitor) throw monitorNotFound();
-      await cancelForMonitorUpdate(client, previous, monitor);
-      return monitor;
-    });
-  }
-  const monitor = await updateOwnerMonitor(userId, monitorId, changes);
-  if (!monitor) throw monitorNotFound();
-  return monitor;
+  return withTransaction(async (client) => {
+    assertMonitoringAllowed(await lockMonitorOwner(client, userId));
+    const previous = await findOwnerMonitorCheckSnapshot(userId, monitorId, client);
+    if (!previous) throw monitorNotFound();
+    const monitor = await updateOwnerMonitor(userId, monitorId, changes, client);
+    if (!monitor) throw monitorNotFound();
+    await cancelForMonitorUpdate(client, previous, monitor);
+    return monitor;
+  });
 }
 
 export async function deleteMonitor(userId, monitorId) {

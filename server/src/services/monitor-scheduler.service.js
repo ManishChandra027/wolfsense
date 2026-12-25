@@ -32,7 +32,7 @@ async function executeScheduledCheck(monitorId, signal) {
     if (signal.aborted || monitorCheckFailures.skipped.includes(result.failureCode)) return;
 
     failureEvent = 'scheduled_check_persistence_failed';
-    const saved = await recordMonitorCheck(snapshot, result, 'SCHEDULED', attemptId);
+    const saved = await recordMonitorCheck(snapshot, result, 'SCHEDULED', attemptId, signal);
     if (saved.reason === 'INVALID_RESULT' || saved.reason === 'DUPLICATE_ATTEMPT') {
       logger.warn({ event: failureEvent, reason: saved.reason }, 'Scheduled observation was discarded');
     }
@@ -61,10 +61,10 @@ async function poll(state) {
   state.lastPollAt = performance.now();
   for (const id of due) {
     if (signal.aborted || availableMonitorSlots('SCHEDULED') <= 0) break;
-    const release = acquireMonitorExecution(id, 'SCHEDULED');
-    if (!release) continue;
-    const work = executeScheduledCheck(id, signal).finally(() => {
-      release();
+    const execution = acquireMonitorExecution(id, 'SCHEDULED');
+    if (!execution) continue;
+    const work = executeScheduledCheck(id, AbortSignal.any([signal, execution.signal])).finally(() => {
+      execution.release();
       checks.delete(work);
     });
     checks.add(work);

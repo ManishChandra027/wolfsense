@@ -7,6 +7,14 @@ All paths below are relative to `/api/v1`. Browser clients use the same origin a
 - Success responses have `success: true`, `message`, and `data` where listed. Error responses contain `success: false`, `message`, `code`, and `requestId`, with optional safe `details` for validation. The generated `X-Request-Id` header correlates with server logs.
 - Shared errors include `400 INVALID_JSON` or `VALIDATION_ERROR`, `413 PAYLOAD_TOO_LARGE` above 100 KB, `429 RATE_LIMITED` with `Retry-After`, and `500 INTERNAL_SERVER_ERROR`. The API returns `404 ROUTE_NOT_FOUND` for unknown routes.
 
+## Account suspension
+
+`PATCH /admin/users/:userId/suspension` requires a verified administrator session, a UUID and the usual CSRF header. Send only `{"isSuspended":true}` to suspend or `{"isSuspended":false}` to reactivate. A successful request returns 200 with `data.user.id` and `data.user.isSuspended`. Repeating the current state has no effect.
+
+Invalid input returns 400. Missing authentication returns 401. Unverified or non-admin callers and protected administrator targets return 403. Missing users return `404 USER_NOT_FOUND`.
+
+Suspended accounts retain authentication, account settings, reads and deletion of owned monitors. Monitor creation, PATCH and manual checks return `403 ACCOUNT_SUSPENDED`. Suspension pauses active monitors and cancels open incidents. Reactivation leaves monitors paused until the owner resumes them.
+
 ## Health and readiness
 
 | Request | Access and parameters | Response |
@@ -16,7 +24,7 @@ All paths below are relative to `/api/v1`. Browser clients use the same origin a
 
 ## Authentication and account
 
-An active access cookie is checked against a live database session. Session-protected routes can return `401 AUTH_REQUIRED`, `INVALID_ACCESS_TOKEN`, `ACCESS_TOKEN_EXPIRED`, or `SESSION_INVALID`. Verified routes also return `403 EMAIL_NOT_VERIFIED`. Public user objects contain `id`, `fullName`, `email`, `isEmailVerified`, and `role` (`USER` or `ADMIN`). Registration and profile edits reject role inputs.
+An active access cookie is checked against a live database session. Session-protected routes can return `401 AUTH_REQUIRED`, `INVALID_ACCESS_TOKEN`, `ACCESS_TOKEN_EXPIRED`, or `SESSION_INVALID`. Verified routes also return `403 EMAIL_NOT_VERIFIED`. Public user objects contain `id`, `fullName`, `email`, `isEmailVerified`, `isSuspended`, and `role` (`USER` or `ADMIN`). Registration and profile edits reject role and suspension inputs.
 
 | Request | Access | Input | Success | Other errors |
 | --- | --- | --- | --- | --- |
@@ -60,6 +68,7 @@ X-CSRF-Protection: 1
       "fullName": "Casey Example",
       "email": "casey@example.test",
       "isEmailVerified": false,
+      "isSuspended": false,
       "role": "USER"
     }
   }

@@ -59,6 +59,7 @@ export async function loginUser({ email, password }) {
         fullName: current.fullName,
         email: current.email,
         role: current.role,
+        isSuspended: current.isSuspended,
         isEmailVerified: current.emailVerifiedAt !== null,
       },
       accessToken,

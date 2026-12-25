@@ -95,6 +95,7 @@ it('does not persist a profile update when session authorization is lost under t
 });
 
 it.each([{}, { fullName: 'a' }, { fullName: '🐺'.repeat(81) }, { fullName: 'a\0b' },
+  { fullName: 'Safe Name', isSuspended: false },
   { fullName: 'Safe Name', role: 'ADMIN' },
   { fullName: 'Safe Name', id: randomUUID() }, { fullName: 'Safe Name', email: 'other@example.test' },
   { fullName: 'Safe Name', isEmailVerified: false }, { fullName: 'Safe Name', password: 'private' },

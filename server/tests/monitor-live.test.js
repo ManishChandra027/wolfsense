@@ -87,3 +87,14 @@ it('ends a live socket at access expiry without a refresh token', async () => {
   const [reason] = await once(client, 'disconnect');
   expect(reason).toBe('io server disconnect');
 });
+
+it('only synchronizes account changes for suspended owners', async () => {
+  findActiveSession.mockResolvedValue({ isEmailVerified: true, isSuspended: true });
+  const socket = open(token());
+  await once(socket, 'connect');
+  const event = once(socket, 'monitor:updated');
+  monitorUpdated(owner, randomUUID());
+  monitorUpdated(owner, null);
+  expect(await event).toEqual([{ monitorId: null }]);
+  expect(socket.connected).toBe(true);
+});

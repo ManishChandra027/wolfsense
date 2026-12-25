@@ -8,7 +8,7 @@ async function promote(email) {
     await client.connect();
     const { rowCount } = await client.query(
       `UPDATE public.users SET role = 'ADMIN', updated_at = clock_timestamp()
-       WHERE email = $1 AND email_verified_at IS NOT NULL AND role = 'USER'`,
+       WHERE email = $1 AND email_verified_at IS NOT NULL AND role = 'USER' AND NOT is_suspended`,
       [email],
     );
     if (rowCount) return console.log('Account promoted.');
@@ -16,7 +16,7 @@ async function promote(email) {
       'SELECT role FROM public.users WHERE email = $1 AND email_verified_at IS NOT NULL', [email],
     );
     if (user?.role === 'ADMIN') return console.log('Account is already an administrator.');
-    console.error('No verified account found.');
+    console.error('No eligible verified account found. Check suspension status.');
     process.exitCode = 1;
   } finally {
     await client.end();

@@ -1,3 +1,5 @@
+import { useSelector } from 'react-redux';
+import { selectAuthUser } from '../../features/auth/authSelector.js';
 import { AuthError } from '../auth/AuthFormShell.jsx';
 import Button from '../common/Button.jsx';
 import StatusBadge from '../common/StatusBadge.jsx';
@@ -9,11 +11,12 @@ export function MonitorStatus({ active }) {
 }
 
 export function MonitorButtons({ monitor, actions, disabled: blocked, hideDelete = false }) {
+  const { isSuspended } = useSelector(selectAuthUser);
   const disabled = blocked || actions.busy || actions.uncertain;
   return (
     <div className="flex flex-wrap gap-2">
-      <Button variant="outline" disabled={disabled} onClick={() => actions.open('edit', monitor)}>Edit</Button>
-      <Button variant="outline" disabled={disabled} onClick={() => actions.setActive(monitor)}>
+      <Button variant="outline" disabled={disabled || isSuspended} onClick={() => actions.open('edit', monitor)}>Edit</Button>
+      <Button variant="outline" disabled={disabled || isSuspended} onClick={() => actions.setActive(monitor)}>
         {monitor.isActive ? 'Pause' : 'Resume'}
       </Button>
       {!hideDelete && <MonitorDeleteButton monitor={monitor} actions={actions} disabled={disabled} />}

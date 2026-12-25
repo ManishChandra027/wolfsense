@@ -76,7 +76,7 @@ async function login(page, email, password) {
 try {
   const { rows: [identity] } = await db.query(`SELECT current_database() AS name, inet_server_port() AS port,
     (SELECT count(*)::int FROM public.pgmigrations) AS migrations, NOT EXISTS (SELECT 1 FROM public.users) AS empty`);
-  assert.deepEqual(identity, { name: 'wolfsense_integrated_test', port: Number(url.port), migrations: 12, empty: true });
+  assert.deepEqual(identity, { name: 'wolfsense_integrated_test', port: Number(url.port), migrations: 13, empty: true });
   api = app.listen(0, '127.0.0.1');
   startMonitorLive(api);
   await once(api, 'listening');

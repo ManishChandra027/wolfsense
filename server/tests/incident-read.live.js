@@ -57,7 +57,7 @@ try {
   }
   const [identity] = await rows(`SELECT current_database() AS name, inet_server_port() AS port,
     (SELECT count(*)::int FROM pgmigrations) AS migrations, NOT EXISTS (SELECT 1 FROM users) AS empty`);
-  assert.deepEqual(identity, { name: database, port: Number(url.port), migrations: 12, empty: true });
+  assert.deepEqual(identity, { name: database, port: Number(url.port), migrations: 13, empty: true });
   const owner = await account('owner');
   const other = await account('other');
   const unverified = await account('pending', false);

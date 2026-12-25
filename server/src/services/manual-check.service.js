@@ -27,7 +27,7 @@ export async function getManualCheck(userId, monitorId, attemptId) {
 }
 
 export async function runManualCheck(userId, monitorId, attemptId, clientSignal) {
-  const signal = clientSignal ? AbortSignal.any([monitorExecutionSignal, clientSignal]) : monitorExecutionSignal;
+  let signal = clientSignal ? AbortSignal.any([monitorExecutionSignal, clientSignal]) : monitorExecutionSignal;
   const initial = await findOwnerMonitorCheckSnapshot(userId, monitorId);
   if (!initial) throw notFound();
   const existing = await findOwnerManualCheck(userId, monitorId, attemptId);
@@ -54,8 +54,9 @@ export async function runManualCheck(userId, monitorId, attemptId, clientSignal)
   }
   if (cooldowns.size + activeAccounts.size >= maxCooldownEntries) throw busy();
 
-  const release = acquireMonitorExecution(monitorId, 'MANUAL');
-  if (!release) throw busy();
+  const execution = acquireMonitorExecution(monitorId, 'MANUAL');
+  if (!execution) throw busy();
+  signal = AbortSignal.any([signal, execution.signal]);
   activeAccounts.add(userId);
   activeAttempts.add(attemptId);
   let completed = false;
@@ -73,7 +74,7 @@ export async function runManualCheck(userId, monitorId, attemptId, clientSignal)
     if (!monitorRetentionReady()) throw maintenance();
     completed = true;
 
-    const saved = await recordMonitorCheck(snapshot, result, 'MANUAL', attemptId);
+    const saved = await recordMonitorCheck(snapshot, result, 'MANUAL', attemptId, signal);
     if (saved.status === 'stored') {
       const { targetRevision, ...check } = saved.check;
       return { check: { ...check, isHistorical: false }, created: true };
@@ -94,6 +95,6 @@ export async function runManualCheck(userId, monitorId, attemptId, clientSignal)
     if (completed) cooldowns.set(monitorId, performance.now() + cooldownMs);
     activeAccounts.delete(userId);
     activeAttempts.delete(attemptId);
-    release();
+    execution.release();
   }
 }

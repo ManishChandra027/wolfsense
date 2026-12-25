@@ -56,7 +56,7 @@ function discarded(reason) {
   return { status: 'discarded', reason };
 }
 
-export async function recordMonitorCheck(snapshot, result, source, attemptId) {
+export async function recordMonitorCheck(snapshot, result, source, attemptId, signal) {
   const expected = snapshotSchema.safeParse(snapshot);
   const observation = checkResultSchema.safeParse(result);
   if (!expected.success || !observation.success || !sourceSchema.safeParse(source).success ||
@@ -76,7 +76,7 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId) {
       if (current.targetRevision !== targetRevision || current.targetUrl !== targetUrl) {
         return discarded('TARGET_CHANGED');
       }
-      if (!current.isActive) return discarded('MONITOR_PAUSED');
+      if (signal?.aborted || !current.isActive) return discarded('MONITOR_PAUSED');
       if (!monitorRetentionReady()) return discarded('RETENTION_UNAVAILABLE');
 
       const check = await insertMonitorCheck(client, {

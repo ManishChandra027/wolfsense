@@ -14,11 +14,19 @@ const updateColumns = {
 
 export async function lockMonitorOwner(client, userId) {
   const { rows: [owner] } = await client.query(
-    `SELECT (email_verified_at IS NOT NULL) AS "isEmailVerified"
+    `SELECT (email_verified_at IS NOT NULL) AS "isEmailVerified", role, is_suspended AS "isSuspended"
      FROM public.users WHERE id = $1 FOR NO KEY UPDATE`,
     [userId],
   );
   return owner;
+}
+
+export async function lockActiveMonitors(client, userId) {
+  const { rows } = await client.query(
+    `SELECT ${checkSnapshotColumns} FROM public.monitors
+     WHERE user_id = $1 AND is_active ORDER BY id FOR NO KEY UPDATE`, [userId],
+  );
+  return rows;
 }
 
 export async function countOwnerMonitors(client, userId) {
@@ -127,7 +135,7 @@ export async function listDueMonitorIds(limit, excludedIds) {
   const { rows } = await getPool().query(
     `SELECT m.id FROM public.monitors m JOIN public.users u ON u.id = m.user_id
      WHERE m.is_active = true AND m.next_check_at <= statement_timestamp()
-       AND u.email_verified_at IS NOT NULL AND m.id <> ALL($2::uuid[])
+       AND u.email_verified_at IS NOT NULL AND NOT u.is_suspended AND m.id <> ALL($2::uuid[])
      ORDER BY m.next_check_at, m.id LIMIT $1`,
     [limit, excludedIds],
   );
@@ -139,7 +147,7 @@ export async function reserveDueMonitor(monitorId) {
     `UPDATE public.monitors m
      SET next_check_at = clock_timestamp() + m.interval_seconds * INTERVAL '1 second'
      WHERE m.id = $1 AND m.is_active = true AND m.next_check_at <= statement_timestamp()
-       AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = m.user_id AND u.email_verified_at IS NOT NULL)
+       AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = m.user_id AND u.email_verified_at IS NOT NULL AND NOT u.is_suspended)
      RETURNING ${checkSnapshotColumns}`,
     [monitorId],
   );

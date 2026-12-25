@@ -52,6 +52,7 @@ function MonitorDetail({ userId, monitorId }) {
     stats.reload();
     history.refreshFirst();
   }
+  const { isSuspended } = useSelector(selectAuthUser);
   const actions = useMonitorActions(userId, (deleted) => {
     manual.clearResult();
     if (deleted) navigate(monitorsPath, { replace: true });
@@ -83,7 +84,7 @@ function MonitorDetail({ userId, monitorId }) {
       {monitor && (
         <>
           <div className="flex flex-wrap gap-2">
-            {monitor.isActive && <Button icon={<Activity />} loading={manual.pending === 'run'} loadingText="Checking…"
+            {!isSuspended && monitor.isActive && <Button icon={<Activity />} loading={manual.pending === 'run'} loadingText="Checking…"
               disabled={!!manual.pending || !!actions.dialog || actions.busy || actions.uncertain || manual.secondsLeft > 0}
               onClick={manual.run}>{manual.secondsLeft > 0 ? 'Check again in ' + manual.secondsLeft + 's' : checkLabel}</Button>}
             <MonitorButtons monitor={monitor} actions={actions} disabled={!!manual.pending} hideDelete />

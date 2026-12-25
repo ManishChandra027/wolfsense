@@ -49,7 +49,16 @@ export default function DashboardLayout() {
             onOpenNavigation={() => dialogRef.current.showModal()} />
           <main ref={mainRef} id="dashboard-content" tabIndex={-1}
             className="mx-auto max-w-7xl scroll-mt-20 px-4 py-5 sm:px-6 sm:py-6">
-            <Suspense fallback={<Loader label="Loading page" />}>
+            {user?.isSuspended && (
+              <div role="status" className="mb-5 rounded-lg border border-border bg-surface p-4">
+                <p className="font-semibold text-error-foreground">Monitoring suspended</p>
+                <p className="mt-1 text-secondary-foreground">
+                  An administrator suspended monitoring for your account. You can still view history and delete monitors.
+                  After reactivation, resume each monitor manually.
+                </p>
+              </div>
+            )}
+            <Suspense key={Boolean(user?.isSuspended)} fallback={<Loader label="Loading page" />}>
               <Outlet />
             </Suspense>
           </main>

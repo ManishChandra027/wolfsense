@@ -2,6 +2,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import { errorMiddleware, handleErrorFallback } from './middleware/error.middleware.js';
 import { requestLogger } from './middleware/request-logger.middleware.js';
+import adminRoutes from './routes/admin.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import healthRoutes from './routes/health.routes.js';
 import monitorRoutes from './routes/monitor.routes.js';
@@ -21,7 +22,7 @@ app.use(apiPrefix, (_request, response, next) => {
   });
   next();
 });
-app.use([`${apiPrefix}/auth`, `${apiPrefix}/monitors`, `${apiPrefix}/incidents`, `${apiPrefix}/alerts`], (_request, response, next) => {
+app.use([`${apiPrefix}/admin`, `${apiPrefix}/auth`, `${apiPrefix}/monitors`, `${apiPrefix}/incidents`, `${apiPrefix}/alerts`], (_request, response, next) => {
   response.set('Cache-Control', 'no-store');
   next();
 });
@@ -30,7 +31,7 @@ app.use(cookieParser());
 app.use(apiPrefix, (_request, response, next) => {
   response.locals.routePrefix = apiPrefix;
   next();
-}, healthRoutes, authRoutes, monitorRoutes);
+}, healthRoutes, authRoutes, adminRoutes, monitorRoutes);
 app.use((_request, _response, next) => {
   next(new ApiError(404, 'Route not found', 'ROUTE_NOT_FOUND'));
 });

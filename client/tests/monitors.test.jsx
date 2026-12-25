@@ -387,3 +387,33 @@ it('discards a pending check response when the account changes', async () => {
   expect(screen.queryByText('UP', { selector: 'span' })).not.toBeInTheDocument();
   expect(recorded('post')).toHaveLength(1);
 });
+
+it('keeps suspended accounts signed in with read and delete access only', async () => {
+  cookieUser = { ...account, isSuspended: true };
+  store.dispatch(sessionAuthenticated(cookieUser));
+  handle = () => list([second]);
+  open();
+  expect(await screen.findByText('Monitoring suspended')).toBeVisible();
+  expect(await screen.findByText(second.name)).toBeVisible();
+  for (const name of ['Add monitor', 'Edit', 'Resume']) expect(button(name)).toBeDisabled();
+  await user.click(button('Delete'));
+  expect(button('Delete permanently')).toBeEnabled();
+  cookieUser = account;
+  act(() => { store.dispatch(sessionAuthenticated(account)); });
+  await waitFor(() => expect(button('Resume')).toBeEnabled());
+  expect(screen.queryByText('Monitoring suspended')).toBeNull();
+});
+
+it('handles suspension during Check Now even if the detail response still shows active', async () => {
+  handle = (config) => config.method === 'post'
+    ? reject(config, 403, 'ACCOUNT_SUSPENDED', 'Monitoring is suspended for this account.')
+    : envelope({ monitor: first });
+  open(route + '/' + first.id);
+  await user.click(await screen.findByRole('button', { name: 'Check Now' }));
+  expect(await screen.findByText('Monitoring suspended')).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Delete' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Check Now' })).toBeNull();
+  expect(button('Edit')).toBeDisabled();
+  expect(store.getState().auth.status).toBe('authenticated');
+  expect(recorded('post')).toHaveLength(1);
+});

@@ -28,6 +28,7 @@ function MonitorList({ userId }) {
     reload();
   }
 
+  const { isSuspended } = useSelector(selectAuthUser);
   const actions = useMonitorActions(userId, refreshFirst, async (signal) => {
     await listMonitors(userId, { limit: 20 }, signal);
     if (!signal.aborted) setFilter('all');
@@ -42,7 +43,7 @@ function MonitorList({ userId }) {
           <p className="mt-1 text-secondary-foreground">Manage saved endpoints and their check intervals.</p>
         </div>
         <Button size="lg" icon={<Plus />} onClick={() => actions.open('create')}
-          disabled={loading || Boolean(failure) || actions.busy || actions.uncertain}>Add monitor</Button>
+          disabled={isSuspended || loading || Boolean(failure) || actions.busy || actions.uncertain}>Add monitor</Button>
       </div>
       <MonitorDialogs actions={actions} />
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
@@ -60,7 +61,8 @@ function MonitorList({ userId }) {
       {data?.monitors.length === 0 && <Card compact>
         <p className="font-medium">{filter === 'all' ? 'No monitors on this page.' : `No ${filter} monitors on this page.`}</p>
         <p className="mt-1 text-sm text-secondary-foreground">
-          {cursor ? 'Go back to a previous page.' : filter === 'all' ? 'Add a monitor to track an endpoint.' : 'Choose All to see monitors in other states.'}
+          {cursor ? 'Go back to a previous page.' : filter !== 'all' ? 'Choose All to see monitors in other states.'
+            : isSuspended ? 'You can add monitors after reactivation.' : 'Add a monitor to track an endpoint.'}
         </p>
       </Card>}
       {data?.monitors.length > 0 && (

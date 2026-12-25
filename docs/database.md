@@ -18,6 +18,7 @@ WolfSense uses one PostgreSQL database. Application queries use the `pg` pool an
 | `1797638400000_create-incidents.js` | Adds incident history and enforces one open incident per monitor. |
 | `1797724800000_add-incident-email-preference.js` | Adds the default-off incident email preference to users. |
 | `1798156800000_add-user-role.js` | Adds required `users.role` with a check allowing only `USER` and `ADMIN`. Existing and new accounts default to `USER`. |
+| `1798243200000_add-user-suspension.js` | Adds `users.is_suspended BOOLEAN NOT NULL DEFAULT FALSE` for existing and new accounts. |
 
 ## Tables and constraints
 
@@ -68,14 +69,16 @@ Migration 1797724800000 adds `users.incident_email_alerts_enabled BOOLEAN NOT NU
 
 ## Administrator access
 
-Apply migration 12 before running the updated API. Register and verify the account normally. Confirm the intended email with the account owner. Replace `<email>` in one of these commands from the repository root.
+Apply all 13 migrations before running the updated API. Register and verify the account normally. Confirm the intended email with the account owner. Replace `<email>` in one of these commands from the repository root.
 
 - Local with `server/.env` configured for the database owner — `npm --prefix server run admin:promote -- "<email>"`
 - Local Compose — `docker compose run --rm --no-deps migrate node src/cli/promote-admin.js "<email>"`
 - EC2 with the updated image and running database — `sudo sh deploy/compose.sh run --rm --no-deps migrate node src/cli/promote-admin.js "<email>"`
 
-The command trims and lowercases the email. Missing and unverified accounts fail. Repeating a promotion succeeds without changing the row. Production uses the migration service's `wolf_migrator` connection. With the private ledger enabled, the migration requires `APP_DB_USER` and limits that runtime account's inserts and updates to existing application fields. Keep migrator credentials out of the backend. Rolling back drops all role assignments and restores the previous table grants.
+The command trims and lowercases the email. Missing, unverified and suspended accounts fail. Repeating a promotion succeeds without changing the row. Production uses the migration service's `wolf_migrator` connection. With the private ledger enabled, the migration requires `APP_DB_USER` and limits that runtime account's inserts and updates to existing application fields. Keep migrator credentials out of the backend. Rolling back drops all role assignments and restores the previous table grants.
 
 Use the normal login page and open `/admin`. Reload an active tab to refresh role-based navigation. The API checks the current account role on every protected admin request, including requests with an older access cookie.
+
+Migration 13 grants the production runtime role column-level UPDATE on `is_suspended`. Role writes still require the migrator. Rolling back migration 13 removes suspension state and leaves paused monitors paused. Restore a compatible API version before rollback.
 
 For the live regression test, use a fresh empty loopback database named `wolfsense_admin_test` with the public ledger. From `server/`, set `NODE_ENV=test`, a test-only 64-hex-character `ACCESS_TOKEN_SECRET`, `DATABASE_URL` with explicit 127.0.0.1 and port, and `WOLFSENSE_ADMIN_TEST_PORT` matching that port. Run `node tests/admin.live.js` before applying any migrations.

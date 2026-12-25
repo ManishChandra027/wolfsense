@@ -25,7 +25,10 @@ export function useMonitorLive(userId) {
     function connect() {
       delay = 3000;
       setConnected(channel);
-      if (missed) notify();
+      if (missed) {
+        void restoreSession();
+        notify();
+      }
       missed = false;
     }
     function renew() {
@@ -46,7 +49,10 @@ export function useMonitorLive(userId) {
       if (!socket.active && !stopped) renew();
     }
     function update(event) {
-      if (typeof event?.monitorId === 'string') notify(event.monitorId);
+      if (event?.monitorId === null) {
+        void restoreSession();
+        notify();
+      } else if (typeof event?.monitorId === 'string') notify(event.monitorId);
     }
     socket.on('connect', connect);
     socket.on('disconnect', offline);

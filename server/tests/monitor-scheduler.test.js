@@ -140,7 +140,7 @@ it('checks the schema and retention before dispatching up to five in a bounded b
   checks.resolve(up);
   await vi.advanceTimersByTimeAsync(0);
   expect(recordMonitorCheck).toHaveBeenCalledTimes(5);
-  expect(recordMonitorCheck.mock.calls[0]).toEqual([{ ...item, id: candidates[0] }, up, 'SCHEDULED', expect.any(String)]);
+  expect(recordMonitorCheck.mock.calls[0]).toEqual([{ ...item, id: candidates[0] }, up, 'SCHEDULED', expect.any(String), expect.any(AbortSignal)]);
   expect(new Set(recordMonitorCheck.mock.calls.map((call) => call[3])).size).toBe(5);
   expect(executingMonitorIds()).toEqual([]);
 });
