@@ -13,7 +13,7 @@ vi.mock('node:dns/promises', () => ({ default: { Resolver: class {
   cancel() {}
 } } }));
 vi.mock('../src/config/env.js', () => ({
-  env: { NODE_ENV: 'test', LOG_LEVEL: 'info', ACCESS_TOKEN_SECRET: '01'.repeat(32),
+  env: { NODE_ENV: 'test', MAX_MONITORS_PER_USER: 2, MAX_ACTIVE_MONITORS_GLOBAL: 20, LOG_LEVEL: 'info', ACCESS_TOKEN_SECRET: '01'.repeat(32),
     AUTH_TRUSTED_ORIGINS: ['https://app.example.test'] },
 }));
 vi.mock('../src/config/logger.js', async (original) => {
@@ -56,6 +56,7 @@ beforeEach(async () => {
   resolve4.mockReset().mockResolvedValue(['8.8.8.8']);
   resolve6.mockReset().mockResolvedValue(['2606:4700::1111']);
   query.mockReset().mockImplementation(async (sql, params) => {
+    if (sql.includes('count(*)')) return { rows: [{ count: 0 }] };
     if (sql.includes('JOIN public.users') || sql.includes('FROM public.users')) return { rows: [owner] };
     if (sql.includes('FOR NO KEY UPDATE')) return { rows: saved ? [{ ...saved }] : [] };
     if (sql.startsWith('UPDATE public.incidents')) return { rows: [] };

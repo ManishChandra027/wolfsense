@@ -37,6 +37,14 @@ export async function countOwnerMonitors(client, userId) {
   return count;
 }
 
+export async function countActiveForActivation(client) {
+  // One transaction-scoped key shared by creation and resume. Count in a
+  // separate statement so READ COMMITTED sees the previous holder's commit.
+  await client.query('SELECT pg_advisory_xact_lock(43003, 1)');
+  const { rows: [row] } = await client.query('SELECT count(*)::integer AS count FROM public.monitors WHERE is_active');
+  return row.count;
+}
+
 export async function insertMonitor(client, userId, { name, targetUrl, intervalSeconds }) {
   const { rows: [monitor] } = await client.query(
     `INSERT INTO public.monitors (user_id, name, target_url, interval_seconds)
@@ -67,7 +75,7 @@ export async function listOwnerMonitors(userId, { rowLimit, isActive, before }) 
      ORDER BY created_at DESC, id DESC LIMIT $${limit}`,
     values,
   );
-  return rows;
+  return { rows, used: await countOwnerMonitors(getPool(), userId) };
 }
 
 export async function findOwnerMonitor(userId, monitorId) {

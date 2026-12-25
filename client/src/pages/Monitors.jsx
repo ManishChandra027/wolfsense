@@ -33,7 +33,8 @@ function MonitorList({ userId }) {
     await listMonitors(userId, { limit: 20 }, signal);
     if (!signal.aborted) setFilter('all');
   });
-  const pagination = data?.pagination;
+  const { pagination, usage } = data ?? {};
+  const full = usage && usage.used >= usage.limit;
 
   return (
     <section className="grid min-w-0 gap-4 sm:gap-5">
@@ -41,9 +42,13 @@ function MonitorList({ userId }) {
         <div>
           <h1 data-monitor-heading tabIndex={-1} className="text-2xl font-semibold tracking-tight sm:text-3xl">Monitors</h1>
           <p className="mt-1 text-secondary-foreground">Manage saved endpoints and their check intervals.</p>
+          {usage && <p className="mt-2 text-sm font-medium tabular-nums">
+            {usage.used} / {usage.limit} monitors
+            {full && <span className="text-secondary-foreground"> · Limit reached. Delete a monitor to free space.</span>}
+          </p>}
         </div>
         <Button size="lg" icon={<Plus />} onClick={() => actions.open('create')}
-          disabled={isSuspended || loading || Boolean(failure) || actions.busy || actions.uncertain}>Add monitor</Button>
+          disabled={isSuspended || full || loading || Boolean(failure) || actions.busy || actions.uncertain}>Add monitor</Button>
       </div>
       <MonitorDialogs actions={actions} />
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">

@@ -305,3 +305,9 @@ Preserve the same upstream, full request path, Origin, cookies, forwarding
 header rules and upgrade handling when adding TLS.
 
 Check a verified dashboard for a single 101 upgrade and the Live label. Store a check from another tab and confirm that Overview and matching details refresh without changing filters. Block the upgrade and close the socket to verify Reconnecting and visible-tab polling after 60 seconds. Unblock it to verify immediate REST reconciliation. Sign out to check cleanup.
+
+## Monitor quotas
+
+Set `MAX_MONITORS_PER_USER=2` and `MAX_ACTIVE_MONITORS_GLOBAL=20` in `server/.env` for direct development, the root `.env` for local Compose or `/etc/wolfsense/production.env` for EC2. These defaults apply when omitted. Both accept positive decimal integers. Restart the API or recreate the backend container to apply changes. Keep every backend on the same limits.
+
+The account limit includes paused monitors. Global capacity counts active monitors across all roles. Reducing either limit preserves existing monitors and prevents further increases until usage drops below that limit. Pausing releases global capacity. Deletion also frees an account slot. The existing one-minute manual check cooldown and supported intervals are unchanged.

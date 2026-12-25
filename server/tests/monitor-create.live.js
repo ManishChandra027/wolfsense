@@ -6,6 +6,8 @@ import request from 'supertest';
 import { env } from '../src/config/env.js';
 import { closeDatabasePool, getPool } from '../src/db/index.js';
 
+env.MAX_MONITORS_PER_USER = 20;
+env.MAX_ACTIVE_MONITORS_GLOBAL = 20;
 const target = new URL(env.DATABASE_URL);
 assert.ok(env.NODE_ENV === 'test' && target.hostname === '127.0.0.1' &&
   target.pathname === '/wolfsense_monitor_api_test' && target.port && !target.search && !target.hash &&
@@ -166,6 +168,36 @@ try {
   assert.equal(await ownerCount(other.id), 1);
   await post('/monitors', other.cookie).send(initialInput).expect(201);
   assert.equal(await ownerCount(other.id), 2);
+  stage = 'lowered limits and cross-owner activation contention';
+  env.MAX_MONITORS_PER_USER = 2;
+  env.MAX_ACTIVE_MONITORS_GLOBAL = 3;
+  const mutate = (account, id, active) => request(app).patch(api + '/monitors/' + id)
+    .set('Cookie', account.cookie).set('X-CSRF-Protection', '1').send({ isActive: active });
+  const activeCount = async () => (await db.query('SELECT count(*)::int AS n FROM monitors WHERE is_active')).rows[0].n;
+  assert.equal(await activeCount(), 4);
+  await post('/monitors', owner.cookie).send(initialInput).expect(409);
+  assert.equal(await ownerCount(owner.id), 20);
+  const { rows: [otherMonitor] } = await db.query('SELECT id FROM monitors WHERE user_id = $1', [other.id]);
+  await mutate(owner, monitor.id, true).expect(200);
+  await mutate(owner, monitor.id, false).expect(200);
+  assert.equal((await mutate(owner, monitor.id, true).expect(409)).body.code, 'GLOBAL_MONITOR_LIMIT_REACHED');
+  await mutate(other, otherMonitor.id, false).expect(200);
+  const contenders = [[owner, monitor.id], [other, otherMonitor.id]];
+  const race = await Promise.all(contenders.map(([account, id]) => mutate(account, id, true)));
+  assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(await activeCount(), 3);
+  const [winner, winnerId] = contenders[race.findIndex((r) => r.status === 200)];
+  await request(app).delete(api + '/monitors/' + winnerId).set('Cookie', winner.cookie)
+    .set('X-CSRF-Protection', '1').expect(200);
+  assert.equal(await activeCount(), 2);
+  if (winner !== other) {
+    await request(app).delete(api + '/monitors/' + otherMonitor.id).set('Cookie', other.cookie)
+      .set('X-CSRF-Protection', '1').expect(200);
+  }
+  await post('/monitors', other.cookie).send(initialInput).expect(201);
+  assert.equal(await activeCount(), 3);
+  env.MAX_MONITORS_PER_USER = 3;
+  assert.equal((await post('/monitors', other.cookie).send(initialInput).expect(409)).body.code, 'GLOBAL_MONITOR_LIMIT_REACHED');
   assert.deepEqual(await snapshotAuth(), authBefore);
   await request(app).get(api + '/health').expect(200);
   await request(app).get(api + '/ready').expect(200);

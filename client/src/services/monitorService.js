@@ -13,6 +13,7 @@ const monitor = z.object({
 const detail = z.object({ monitor });
 const detailSnapshot = z.object({ monitor: monitor.extend({ targetRevision: z.int32().positive() }) });
 const page = z.object({
+  usage: z.object({ used: z.int().nonnegative(), limit: z.int().positive() }),
   monitors: z.array(monitor).max(20),
   pagination: z.object({
     limit: z.number().int().min(1).max(20), hasMore: z.boolean(), nextCursor: z.string().min(1).max(256).nullable(),

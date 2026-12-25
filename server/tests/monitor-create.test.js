@@ -18,7 +18,7 @@ vi.mock('node:dns/promises', () => ({
 }));
 vi.mock('../src/config/env.js', () => ({
   env: {
-    NODE_ENV: 'test', LOG_LEVEL: 'info', ACCESS_TOKEN_SECRET: '01'.repeat(32),
+    NODE_ENV: 'test', MAX_MONITORS_PER_USER: 2, MAX_ACTIVE_MONITORS_GLOBAL: 20, LOG_LEVEL: 'info', ACCESS_TOKEN_SECRET: '01'.repeat(32),
     AUTH_TRUSTED_ORIGINS: ['https://app.example.test'],
   },
 }));
@@ -95,10 +95,12 @@ it('canonicalizes input before opening a transaction and returns only public fie
     ['BEGIN ISOLATION LEVEL READ COMMITTED'],
     [expect.stringContaining('FOR NO KEY UPDATE'), [owner.id]],
     [expect.stringContaining('WHERE user_id = $1'), [owner.id]],
+    [expect.stringContaining('pg_advisory_xact_lock')],
+    [expect.stringContaining('WHERE is_active')],
     [expect.stringContaining('VALUES ($1, $2, $3, $4)'), [owner.id, input.name.trim(), canonical, 300]],
     ['COMMIT'],
   ]);
-  expect(transactionQuery.mock.calls[3][0]).not.toMatch(/RETURNING \*|RETURNING user_id|private-query/);
+  expect(transactionQuery.mock.calls[5][0]).not.toMatch(/RETURNING \*|RETURNING user_id|private-query/);
   expect(release).toHaveBeenCalledExactlyOnceWith(false);
   expect(logs.map(JSON.parse)).toContainEqual(expect.objectContaining({
     path, statusCode: 201, requestId: response.headers['x-request-id'],
@@ -182,7 +184,7 @@ it.each([
 
 it('checks the owner quota after the row lock and rolls back without inserting', async () => {
   transactionQuery.mockResolvedValueOnce({}).mockResolvedValueOnce({ rows: [owner] })
-    .mockResolvedValueOnce({ rows: [{ count: 20 }] });
+    .mockResolvedValueOnce({ rows: [{ count: 2 }] });
   expectPublicError(await post().send(input).expect(409), 'MONITOR_LIMIT_REACHED');
   expect(transactionQuery.mock.calls[2]).toEqual([expect.stringContaining('WHERE user_id = $1'), [owner.id]]);
   expect(transactionQuery.mock.lastCall).toEqual(['ROLLBACK']);
@@ -213,7 +215,7 @@ it('limits creation attempts per authenticated account independently of the dire
   expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
   expect(query).toHaveBeenCalledTimes(21);
   await post(otherOwner).send(input).expect(201);
-  expect(transactionQuery.mock.calls[3][1][0]).toBe(otherOwner);
+  expect(transactionQuery.mock.calls[5][1][0]).toBe(otherOwner);
 });
 
 it('limits the direct peer before authentication and ignores forwarded IPs', async () => {

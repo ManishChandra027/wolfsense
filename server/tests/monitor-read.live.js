@@ -107,7 +107,7 @@ try {
   assert.deepEqual((await list(other)).monitors.map(({ id }) => id), [otherNewer, otherOlder]);
   assert.deepEqual((await list(owner, { isActive: 'true' })).monitors.map(({ id }) => id), [second, tiedLow, older]);
   assert.deepEqual((await list(owner, { isActive: 'false' })).monitors.map(({ id }) => id), [newest, tiedHigh, oldest]);
-  assert.deepEqual(await list(empty), { monitors: [], pagination: { limit: 10, hasMore: false, nextCursor: null } });
+  assert.deepEqual(await list(empty), { usage: { used: 0, limit: env.MAX_MONITORS_PER_USER }, monitors: [], pagination: { limit: 10, hasMore: false, nextCursor: null } });
   const detail = await get(owner, `/${second}`).expect(200);
   assert.equal(detail.headers['cache-control'], 'no-store');
   assert.deepEqual(detail.body.data.monitor, {

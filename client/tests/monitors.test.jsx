@@ -22,7 +22,7 @@ const adapter = api.defaults.adapter;
 let calls, handle, cookieUser, user;
 
 const envelope = (data) => ({ success: true, message: 'Completed.', data });
-const list = (monitors, nextCursor = null) => envelope({ monitors, pagination: { limit: 10, hasMore: !!nextCursor, nextCursor } });
+const list = (monitors, nextCursor = null) => envelope({ monitors, usage: { used: monitors.length, limit: 5 }, pagination: { limit: 10, hasMore: !!nextCursor, nextCursor } });
 const recorded = (method) => calls.filter((call) => call.url.startsWith(path) && (!method || call.method === method));
 const button = (name) => screen.getByRole('button', { name });
 const dialog = () => screen.getByRole('dialog');
@@ -416,4 +416,19 @@ it('handles suspension during Check Now even if the detail response still shows 
   expect(button('Edit')).toBeDisabled();
   expect(store.getState().auth.status).toBe('authenticated');
   expect(recorded('post')).toHaveLength(1);
+});
+
+it('displays total backend usage even on an empty filtered page and blocks creation over quota', async () => {
+  handle = () => envelope({ ...list([]).data, usage: { used: 4, limit: 3 } });
+  open();
+  expect(await screen.findByText(/4 \/ 3 monitors/)).toBeVisible();
+  expect(button('Add monitor')).toBeDisabled();
+});
+
+it('explains global capacity exhaustion on resume', async () => {
+  handle = (config) => config.method === 'patch'
+    ? reject(config, 409, 'GLOBAL_MONITOR_LIMIT_REACHED', 'Global active monitor limit reached.') : list([second]);
+  open();
+  await user.click(await screen.findByRole('button', { name: 'Resume' }));
+  expect(await screen.findByText('Global active monitor limit reached.')).toBeVisible();
 });

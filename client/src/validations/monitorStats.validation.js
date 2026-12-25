@@ -62,7 +62,7 @@ const dashboardStats = z.object({
     })).max(8),
     latestOutcome: outcome.nullable(), latestCheckAt: timestamp.nullable(),
     ...measurements,
-  }).refine(({ latestOutcome, latestCheckAt }) => (latestOutcome === null) === (latestCheckAt === null))).max(20),
+  }).refine(({ latestOutcome, latestCheckAt }) => (latestOutcome === null) === (latestCheckAt === null))),
 }).refine(hasConsistentWindow);
 
 const monitorStats = z.object({

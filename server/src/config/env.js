@@ -14,8 +14,12 @@ function isHttpOrigin(value) {
   }
 }
 
+const positiveLimit = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.int().positive());
+
 const envSchema = baseEnvSchema.extend({
   ACCESS_TOKEN_SECRET: secretSchema,
+  MAX_MONITORS_PER_USER: positiveLimit.default(2),
+  MAX_ACTIVE_MONITORS_GLOBAL: positiveLimit.default(20),
   TRUST_COMPOSE_FRONTEND: z.enum(['true', 'false']).optional(),
   INCIDENT_EMAIL_ALERTS_ENABLED: monitoringFlag,
   MONITOR_EXECUTION_ENABLED: monitoringFlag,
