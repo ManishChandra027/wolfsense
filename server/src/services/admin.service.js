@@ -1,3 +1,6 @@
+import { updateSettings } from '../repositories/settings.repository.js';
+import { cancelMonitorExecution, executingMonitorIds } from './monitor-execution.service.js';
+import { monitoringSettingChanged } from './monitor-live.service.js';
 import { env } from '../config/env.js';
 import { readAdminMonitors, readAdminStats, readAdminUsers } from '../repositories/admin.repository.js';
 import { encodeAdminCursor } from '../validations/admin.validation.js';
@@ -20,4 +23,13 @@ export async function listAdminUsers(filters) {
 
 export async function listAdminMonitors(filters) {
   return page(await readAdminMonitors(filters), filters, 'monitors');
+}
+
+export async function saveSettings(input) {
+  const settings = await updateSettings(input);
+  if (input.monitoringEnabled === false) {
+    for (const id of executingMonitorIds()) cancelMonitorExecution(id);
+  }
+  if (input.monitoringEnabled !== undefined) monitoringSettingChanged();
+  return settings;
 }

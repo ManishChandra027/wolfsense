@@ -4,7 +4,8 @@ import { requireAdmin, requireAuth } from '../middleware/auth.middleware.js';
 import { requireCsrfProtection } from '../middleware/csrf.middleware.js';
 import { requireVerifiedUser } from '../middleware/requireVerifiedUser.middleware.js';
 import { validateBody } from '../middleware/validate-body.middleware.js';
-import { getAdminStats, listAdminMonitors, listAdminUsers } from '../services/admin.service.js';
+import { readSettings } from '../repositories/settings.repository.js';
+import { saveSettings, getAdminStats, listAdminMonitors, listAdminUsers } from '../services/admin.service.js';
 import { manageMonitor } from '../services/monitor.service.js';
 import { validateDeleteMonitor, validateMonitorId } from '../validations/monitor.validation.js';
 import { parseMonitorQuery, parseUserQuery } from '../validations/admin.validation.js';
@@ -17,6 +18,21 @@ const validateSuspension = validateBody(z.strictObject({ isSuspended: z.boolean(
 });
 
 const adminAccess = [requireAuth, requireVerifiedUser, requireAdmin];
+
+const settingsPatch = z.strictObject({
+  registrationEnabled: z.boolean(),
+  monitoringEnabled: z.boolean(),
+  incidentEmailsEnabled: z.boolean(),
+}).partial().refine((input) => Object.keys(input).length > 0);
+
+router.get('/admin/settings', adminAccess, async (_request, response) => {
+  response.json({ success: true, message: 'Settings retrieved.', data: await readSettings() });
+});
+
+router.patch('/admin/settings', requireCsrfProtection, adminAccess, validateBody(settingsPatch, {}),
+  async (request, response) => {
+    response.json({ success: true, message: 'Settings saved.', data: await saveSettings(request.body) });
+  });
 
 router.get('/admin/stats', adminAccess, async (request, response) => {
   if (Object.keys(request.query).length) throw new ApiError(400, 'Invalid statistics query.', 'VALIDATION_ERROR');

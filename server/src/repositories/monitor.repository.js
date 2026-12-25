@@ -143,7 +143,7 @@ export async function verifyMonitorScheduleSchema() {
 export async function listDueMonitorIds(limit, excludedIds) {
   const { rows } = await getPool().query(
     `SELECT m.id FROM public.monitors m JOIN public.users u ON u.id = m.user_id
-     WHERE m.is_active = true AND m.next_check_at <= statement_timestamp()
+     WHERE (SELECT monitoring_enabled FROM public.app_settings) AND m.is_active = true AND m.next_check_at <= statement_timestamp()
        AND u.email_verified_at IS NOT NULL AND NOT u.is_suspended AND m.id <> ALL($2::uuid[])
      ORDER BY m.next_check_at, m.id LIMIT $1`,
     [limit, excludedIds],
@@ -155,7 +155,7 @@ export async function reserveDueMonitor(monitorId) {
   const { rows: [snapshot] } = await getPool().query(
     `UPDATE public.monitors m
      SET next_check_at = clock_timestamp() + m.interval_seconds * INTERVAL '1 second'
-     WHERE m.id = $1 AND m.is_active = true AND m.next_check_at <= statement_timestamp()
+     WHERE m.id = $1 AND (SELECT monitoring_enabled FROM public.app_settings) AND m.is_active = true AND m.next_check_at <= statement_timestamp()
        AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = m.user_id AND u.email_verified_at IS NOT NULL AND NOT u.is_suspended)
      RETURNING ${checkSnapshotColumns}`,
     [monitorId],

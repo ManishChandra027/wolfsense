@@ -14,6 +14,8 @@ import { deleteExpiredMonitorChecks } from '../src/repositories/monitor-check.re
 import { listDueMonitorIds, reserveDueMonitor, updateOwnerMonitor } from '../src/repositories/monitor.repository.js';
 import { signAccessToken } from '../src/utils/token.js';
 
+// The scheduler fixture creates multiple independent race candidates for one owner.
+env.MAX_MONITORS_PER_USER = 20;
 const name = 'wolfsense_monitor_scheduler_test';
 const dbUrl = new URL(env.DATABASE_URL);
 const childFixture = process.argv.includes('--server-fixture');
@@ -161,7 +163,7 @@ async function verify() {
     const paused = await seed(owner, 'paused', { legacy: true, active: false });
     migrate('up', 1);
     assert.equal((await rows('SELECT count(*)::int AS n FROM public.pgmigrations'))[0].n, 9);
-    migrate('up', 5);
+    migrate('up', 6);
     assert.equal((await config(active)).due, true);
     assert.equal((await config(paused)).next, null);
     const [{ indexdef: dueIndex }, { indexdef: retentionIndex }] = await rows(`SELECT indexdef FROM pg_indexes
@@ -184,6 +186,10 @@ async function verify() {
     const higher = await seed(owner, 'higher', { schedule: past, id: '00000000-0000-4000-8000-000000000002' });
     const futureItem = await seed(owner, 'future', { schedule: future });
     const unverifiedItem = await seed(unverified, 'unverified', { schedule: past });
+    await db.query('UPDATE app_settings SET monitoring_enabled = false');
+    assert.deepEqual(await listDueMonitorIds(2, []), []);
+    assert.equal(await reserveDueMonitor(lower.id), undefined);
+    await db.query('UPDATE app_settings SET monitoring_enabled = true');
     assert.deepEqual(await listDueMonitorIds(2, []), [lower.id, higher.id]);
     assert.deepEqual(await listDueMonitorIds(20, [lower.id]), [higher.id, active.id]);
     for (const excluded of [paused, futureItem, unverifiedItem]) assert.equal(await reserveDueMonitor(excluded.id), undefined);
@@ -311,7 +317,7 @@ async function verify() {
     const savedChecks = await rows('SELECT * FROM public.monitor_checks ORDER BY id');
     const savedAuth = await rows('SELECT id, user_id FROM public.auth_sessions ORDER BY id');
     const savedUsers = await rows('SELECT id, email, email_verified_at FROM public.users ORDER BY id');
-    migrate('down', 6);
+    migrate('down', 7);
     assert.deepEqual(await snapshot(), savedConfigs);
     assert.deepEqual(await rows('SELECT * FROM public.monitor_checks ORDER BY id'), savedChecks);
     assert.deepEqual(await rows('SELECT id, user_id FROM public.auth_sessions ORDER BY id'), savedAuth);
@@ -319,13 +325,13 @@ async function verify() {
     await assert.rejects(db.query('SELECT next_check_at FROM public.monitors'), { code: '42703' });
     assert.deepEqual(await rows(`SELECT indexname FROM pg_indexes
       WHERE indexname IN ('monitors_next_check_idx', 'monitor_checks_expiration_idx')`), []);
-    migrate('up', 6);
+    migrate('up', 7);
     assert.deepEqual(await snapshot(), savedConfigs);
     assert.deepEqual(await rows('SELECT * FROM public.monitor_checks ORDER BY id'), savedChecks);
     assert.deepEqual(await rows('SELECT id, user_id FROM public.auth_sessions ORDER BY id'), savedAuth);
     assert.deepEqual(await rows('SELECT id, email, email_verified_at FROM public.users ORDER BY id'), savedUsers);
     assert.equal((await config(paused)).next, null);
-    console.log('Live scheduler passed fourteen migrations, schedule lifecycle, atomic reservation, shared guards, retention, server restart and shutdown, rollback and reapplication.');
+    console.log('Live scheduler passed fifteen migrations, schedule lifecycle, atomic reservation, shared guards, retention, server restart and shutdown, rollback and reapplication.');
   } catch (error) {
     console.error('Scheduler verification failed at ' + stage + ' (' + (error.code ?? error.name) + ').');
     const location = error.stack?.match(/monitor-scheduler\.live\.js:\d+:\d+/)?.[0];

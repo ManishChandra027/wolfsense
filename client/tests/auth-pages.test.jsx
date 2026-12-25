@@ -42,6 +42,9 @@ beforeEach(() => {
   };
   api.defaults.adapter = async (config) => {
     const payload = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
+    if (config.url === '/auth/registration-status') {
+      return { config, status: 200, headers: {}, data: success({ registrationEnabled: !handlers.disabled }) };
+    }
     calls.push({ url: config.url, payload });
     if (!handlers[config.url]) throw new Error('Unexpected test API request');
     const result = await handlers[config.url](payload);
@@ -277,4 +280,12 @@ it('leaves the verified page and session available after failed logout, then all
   await user.click(screen.getByRole('button', { name: 'Sign out' }));
   await heading('Sign in');
   expect(store.getState().auth.status).toBe('unauthenticated');
+});
+
+it('explains disabled registration and still offers sign-in', async () => {
+  handlers.disabled = true;
+  open('/signup');
+  expect(await heading('Registration is temporarily disabled')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Sign in to an existing account' })).toHaveAttribute('href', '/login');
+  expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
 });

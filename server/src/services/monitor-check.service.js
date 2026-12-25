@@ -1,3 +1,4 @@
+import { readSettings } from '../repositories/settings.repository.js';
 import { z } from 'zod';
 import { monitorCheckFailures, monitorHttpFailureCode, monitorPolicy } from '../config/monitor.js';
 import { withTransaction } from '../db/transaction.js';
@@ -68,6 +69,7 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId, si
 
   const { id, userId, targetRevision, targetUrl } = expected.data;
   let transition;
+  let emailEnabled;
   let resultAfterCommit;
   try {
     resultAfterCommit = await withTransaction(async (client) => {
@@ -79,6 +81,10 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId, si
       if (signal?.aborted || !current.isActive) return discarded('MONITOR_PAUSED');
       if (!monitorRetentionReady()) return discarded('RETENTION_UNAVAILABLE');
 
+      // Serialize the final eligibility decision with global changes through commit.
+      const settings = await readSettings(client);
+      if (!settings.monitoringEnabled || signal?.aborted) return discarded('MONITORING_DISABLED');
+      emailEnabled = settings.incidentEmailsEnabled;
       const check = await insertMonitorCheck(client, {
         id: attemptId, monitorId: id, targetRevision, source, result: observation.data,
       });
@@ -90,6 +96,6 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId, si
     throw new ApiError(500, 'The monitor check could not be stored.', 'MONITOR_CHECK_PERSISTENCE_FAILED');
   }
   if (resultAfterCommit.status === 'stored') monitorUpdated(userId, id);
-  if (transition) notifyIncident(transition, resultAfterCommit.check);
+  if (transition && emailEnabled) notifyIncident(transition, resultAfterCommit.check);
   return resultAfterCommit;
 }

@@ -15,6 +15,14 @@ Both endpoints require a verified administrator and return uncached responses. A
 - `GET /admin/users` accepts optional `search` (literal case-insensitive name or email substring, up to 254 characters), `status` (`all`, `active`, `suspended`), `limit` (1–20, default 10) and `cursor`. Rows are newest first, ordered by registration time and UUID. Pass `data.pagination.nextCursor` with the same search and status for the next page.
 - Each entry in `data.users` includes the public user fields, UTC `createdAt`, `totalMonitors` and `activeMonitors`. Treat search terms and cursors as private account information.
 
+## Global application settings
+
+Verified administrators can read `GET /api/v1/admin/settings` and send a CSRF-protected `PATCH /api/v1/admin/settings`. Both return `registrationEnabled`, `monitoringEnabled` and `incidentEmailsEnabled` in `data`. All default to true. Send a nonempty subset of these keys with JSON boolean values. Omitted settings retain their values.
+
+- Public `GET /api/v1/auth/registration-status` returns only `registrationEnabled` in `data`. Disabled registration rejects new accounts with 403 `REGISTRATION_DISABLED`. Login, verification and password recovery remain available.
+- Authenticated users see `monitoringEnabled` on their user record. Disabling monitoring stops scheduler reservations, cancels local checks and rejects manual checks with 403 `MONITORING_DISABLED`. Individual pauses, suspensions and history survive. When enabled again, eligible overdue monitors run once and schedule from the current time.
+- Disabling incident emails suppresses opening and recovery messages. Incident tracking and saved opt-ins continue. Re-enabling permits future eligible notifications subject to existing mail configuration. Messages already handed to SMTP cannot be recalled.
+
 ## Admin monitor management
 
 Verified administrators use `/admin/monitors` in the dashboard. The following API paths use the same session and CSRF requirements as the suspension endpoint for writes.

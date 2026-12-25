@@ -1,3 +1,4 @@
+import { readSettings } from '../repositories/settings.repository.js';
 import { env } from '../config/env.js';
 import { monitorPolicy } from '../config/monitor.js';
 import { findOwnerManualCheck } from '../repositories/monitor-check.repository.js';
@@ -12,6 +13,7 @@ const activeAccounts = new Set();
 const activeAttempts = new Set();
 const cooldowns = new Map();
 
+const disabled = () => new ApiError(403, 'Monitoring services are temporarily disabled.', 'MONITORING_DISABLED');
 const unavailable = () => new ApiError(503, 'Manual monitor checks are unavailable.', 'MONITOR_EXECUTION_DISABLED');
 const maintenance = () => new ApiError(503, 'Monitoring history maintenance is temporarily unavailable.', 'MONITOR_RETENTION_UNAVAILABLE');
 const busy = () => new ApiError(503, 'Manual check capacity is busy. Try again shortly.', 'MONITOR_CHECK_BUSY');
@@ -28,6 +30,7 @@ export async function getManualCheck(userId, monitorId, attemptId) {
 
 export async function runManualCheck(userId, monitorId, attemptId, clientSignal) {
   let signal = clientSignal ? AbortSignal.any([monitorExecutionSignal, clientSignal]) : monitorExecutionSignal;
+  if (!(await readSettings()).monitoringEnabled) throw disabled();
   const initial = await findOwnerMonitorCheckSnapshot(userId, monitorId);
   if (!initial) throw notFound();
   const existing = await findOwnerManualCheck(userId, monitorId, attemptId);
@@ -68,6 +71,8 @@ export async function runManualCheck(userId, monitorId, attemptId, clientSignal)
     if (signal.aborted) throw cancelled();
     if (!snapshot.isActive) throw paused();
 
+    if (!(await readSettings()).monitoringEnabled) throw disabled();
+    if (signal.aborted) throw cancelled();
     const result = await checkMonitorTarget(snapshot.targetUrl, { signal });
     if (signal.aborted || result.failureCode === 'CHECK_CANCELLED') throw cancelled();
     if (result.failureCode === 'ENGINE_BUSY') throw busy();
@@ -79,6 +84,7 @@ export async function runManualCheck(userId, monitorId, attemptId, clientSignal)
       const { targetRevision, ...check } = saved.check;
       return { check: { ...check, isHistorical: false }, created: true };
     }
+    if (saved.reason === 'MONITORING_DISABLED') throw disabled();
     if (saved.reason === 'MONITOR_NOT_FOUND') throw notFound();
     if (saved.reason === 'MONITOR_PAUSED') throw paused();
     if (saved.reason === 'RETENTION_UNAVAILABLE') throw maintenance();

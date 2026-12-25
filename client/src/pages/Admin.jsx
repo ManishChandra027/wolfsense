@@ -5,7 +5,7 @@ import { AuthError } from '../components/auth/AuthFormShell.jsx';
 import Button from '../components/common/Button.jsx';
 import Card from '../components/common/Card.jsx';
 import Loader from '../components/common/Loader.jsx';
-import { adminMonitorsPath, adminPath, adminUsersPath } from '../config/navigation.js';
+import { adminMonitorsPath, adminPath, adminSettingsPath, adminUsersPath } from '../config/navigation.js';
 import { selectAuthUser } from '../features/auth/authSelector.js';
 import { useMonitorData } from '../hooks/useMonitorData.js';
 import { getAdminStats } from '../services/adminService.js';
@@ -40,6 +40,7 @@ export default function Admin() {
           <NavLink end to={adminPath} className={tab}>Overview</NavLink>
           <NavLink to={adminUsersPath} className={tab}>Users</NavLink>
           <NavLink to={adminMonitorsPath} className={tab}>Monitors</NavLink>
+          <NavLink to={adminSettingsPath} className={tab}>Settings</NavLink>
         </nav>
       </div>
       {loading && <Loader label="Loading statistics" />}

@@ -13,6 +13,7 @@ import { ApiError } from '../src/utils/ApiError.js';
 import { signAccessToken } from '../src/utils/token.js';
 
 const { sessions, logs } = vi.hoisted(() => ({ sessions: new Map(), logs: [] }));
+vi.mock('../src/repositories/settings.repository.js', () => ({ readSettings: async () => ({ monitoringEnabled: true }) }));
 vi.mock('../src/config/env.js', () => ({ env: {
   NODE_ENV: 'test', LOG_LEVEL: 'info', ACCESS_TOKEN_SECRET: '01'.repeat(32),
   AUTH_TRUSTED_ORIGINS: ['https://app.example.test'], MONITOR_EXECUTION_ENABLED: true,

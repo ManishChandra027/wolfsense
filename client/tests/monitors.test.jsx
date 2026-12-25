@@ -440,3 +440,12 @@ it('explains an admin pause and disables owner resume', async () => {
   expect(button('Resume')).toBeDisabled();
   expect(button('Edit')).toBeEnabled();
 });
+
+it('retains access to a globally disabled monitor without offering new checks', async () => {
+  cookieUser = { ...account, monitoringEnabled: false };
+  store.dispatch(sessionAuthenticated(cookieUser));
+  open(route + '/' + first.id);
+  expect(await screen.findByText(/Monitoring services are temporarily disabled/)).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Edit' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Check Now' })).toBeNull();
+});

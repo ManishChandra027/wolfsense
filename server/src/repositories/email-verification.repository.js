@@ -2,7 +2,8 @@ import { getPool } from '../db/index.js';
 
 export async function lockVerificationUser(client, userId) {
   const { rows: [user] } = await client.query(
-    `SELECT id, full_name AS "fullName", email, role, is_suspended AS "isSuspended", (email_verified_at IS NOT NULL) AS "isEmailVerified"
+    `SELECT id, full_name AS "fullName", email, role, is_suspended AS "isSuspended",
+      (SELECT monitoring_enabled FROM public.app_settings) AS "monitoringEnabled", (email_verified_at IS NOT NULL) AS "isEmailVerified"
      FROM public.users WHERE id = $1 FOR NO KEY UPDATE`,
     [userId],
   );

@@ -113,7 +113,7 @@ try {
   const { rows: [identity] } = await db.query(`SELECT current_database() AS database, inet_server_port() AS port,
     (SELECT count(*)::int FROM public.pgmigrations) AS migrations,
     NOT EXISTS (SELECT 1 FROM public.users) AND NOT EXISTS (SELECT 1 FROM public.monitor_checks) AS empty`);
-  assert.deepEqual(identity, { database, port: Number(dbUrl.port), migrations: 14, empty: true });
+  assert.deepEqual(identity, { database, port: Number(dbUrl.port), migrations: 15, empty: true });
   const { rows: [{ id: userId }] } = await db.query(`INSERT INTO public.users (email, full_name, password_hash, email_verified_at)
     VALUES ('ui-fixture@example.test', 'Jordan Rivera', 'fixture-hash', now()) RETURNING id`);
   const { rows: [{ id: sessionId }] } = await db.query(`INSERT INTO public.auth_sessions (user_id, refresh_token_hash, expires_at)

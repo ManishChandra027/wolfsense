@@ -23,7 +23,9 @@ export async function registerUser({ fullName, email, password }) {
   const passwordHash = await hashPassword(password);
 
   try {
-    return await insertUser({ fullName, email, passwordHash });
+    const user = await insertUser({ fullName, email, passwordHash });
+    if (!user) throw new ApiError(403, 'Registration is temporarily disabled. Please try again later.', 'REGISTRATION_DISABLED');
+    return user;
   } catch (error) {
     if (error?.code === '23505' && error.constraint === 'users_email_key') {
       throw new ApiError(409, 'An account with this email already exists', 'EMAIL_ALREADY_REGISTERED');
@@ -60,6 +62,7 @@ export async function loginUser({ email, password }) {
         email: current.email,
         role: current.role,
         isSuspended: current.isSuspended,
+        monitoringEnabled: current.monitoringEnabled,
         isEmailVerified: current.emailVerifiedAt !== null,
       },
       accessToken,

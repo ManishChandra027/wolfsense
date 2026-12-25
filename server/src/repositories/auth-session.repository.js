@@ -1,6 +1,7 @@
 import { getPool } from '../db/index.js';
 
 const publicUserColumns = `u.id, u.full_name AS "fullName", u.email, u.role, u.is_suspended AS "isSuspended",
+      (SELECT monitoring_enabled FROM public.app_settings) AS "monitoringEnabled",
   (u.email_verified_at IS NOT NULL) AS "isEmailVerified"`;
 
 export async function insertAuthSession(client, { id, userId, refreshTokenHash, expiresAt }) {

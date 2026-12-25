@@ -67,6 +67,11 @@ export function monitorUpdated(userId, monitorId) {
   }
 }
 
+export function monitoringSettingChanged() {
+  // The existing account invalidation asks connected dashboards to refresh /me.
+  io?.emit('monitor:updated', { monitorId: null });
+}
+
 export async function stopMonitorLive() {
   const sockets = io;
   io = undefined;

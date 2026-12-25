@@ -49,6 +49,11 @@ export default function DashboardLayout() {
             onOpenNavigation={() => dialogRef.current.showModal()} />
           <main ref={mainRef} id="dashboard-content" tabIndex={-1}
             className="mx-auto max-w-7xl scroll-mt-20 px-4 py-5 sm:px-6 sm:py-6">
+            {user?.monitoringEnabled === false && (
+              <p role="status" className="mb-5 rounded-md bg-warning-surface p-4 text-warning-foreground">
+                Monitoring services are temporarily disabled. You can still view saved monitors and history.
+              </p>
+            )}
             {user?.isSuspended && (
               <div role="status" className="mb-5 rounded-lg border border-border bg-surface p-4">
                 <p className="font-semibold text-error-foreground">Monitoring suspended</p>

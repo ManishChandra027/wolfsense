@@ -14,6 +14,7 @@ import { getSchedulerStatus, startMonitorScheduler, stopMonitorScheduler } from 
 import { monitorRetentionReady, startMonitorRetention, stopMonitorRetention } from '../src/services/monitor-retention.service.js';
 import { recordMonitorCheck } from '../src/services/monitor-check.service.js';
 
+vi.mock('../src/repositories/settings.repository.js', () => ({ readSettings: async () => ({ monitoringEnabled: true }) }));
 vi.mock('../src/config/env.js', () => ({ env: {} }));
 vi.mock('../src/config/logger.js', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock('../src/repositories/monitor.repository.js', () => ({

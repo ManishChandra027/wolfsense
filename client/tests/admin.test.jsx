@@ -178,3 +178,34 @@ it('filters monitors, applies an admin pause, resumes and confirms permanent del
   expect(await screen.findByText('No monitors found.')).toBeVisible();
   expect(writes).toHaveLength(3);
 });
+
+it('loads persisted switches, waits for confirmation and reconciles a failed update', async () => {
+  const respond = api.defaults.adapter;
+  const settings = { registrationEnabled: true, monitoringEnabled: false, incidentEmailsEnabled: true };
+  const pending = Promise.withResolvers();
+  let writes = 0;
+  api.defaults.adapter = async (config) => {
+    if (config.url !== '/admin/settings') return respond(config);
+    if (config.method === 'patch') {
+      writes++;
+      if (writes > 1) throw new Error('failed');
+      await pending.promise;
+      Object.assign(settings, JSON.parse(config.data));
+    }
+    return { config, status: 200, headers: { 'X-WolfSense-Account': admin.id },
+      data: { success: true, message: 'OK', data: { ...settings } } };
+  };
+  open(admin, '/admin/settings');
+  const toggle = (name) => screen.getByRole('switch', { name });
+  await screen.findByRole('switch', { name: 'Monitoring services' });
+  expect(toggle('Monitoring services')).not.toBeChecked();
+  await user.click(toggle('Monitoring services'));
+  await waitFor(() => expect(writes).toBe(1));
+  expect(toggle('User registration')).toBeDisabled();
+  expect(toggle('Monitoring services')).not.toBeChecked();
+  pending.resolve();
+  await waitFor(() => expect(toggle('Monitoring services')).toBeChecked());
+  await user.click(toggle('Incident email notifications'));
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(await screen.findByRole('switch', { name: 'Incident email notifications' })).toBeChecked();
+});

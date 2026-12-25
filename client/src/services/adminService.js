@@ -50,3 +50,20 @@ export function manageMonitor(adminId, id, action) {
     if (data?.success !== true) throw new Error('Monitor change unconfirmed');
   });
 }
+
+const settings = z.strictObject({
+  registrationEnabled: z.boolean(),
+  monitoringEnabled: z.boolean(),
+  incidentEmailsEnabled: z.boolean(),
+});
+
+export const getSettings = (id, signal) => readMonitoringData(id, '/admin/settings', {}, settings, signal);
+
+export function updateSetting(id, key, enabled) {
+  return runForMonitorAccount(id, async () => {
+    const { data } = await api.patch('/admin/settings', { [key]: enabled });
+    const saved = settings.parse(data?.data);
+    if (data.success !== true || saved[key] !== enabled) throw new Error('Setting update unconfirmed');
+    return saved;
+  });
+}

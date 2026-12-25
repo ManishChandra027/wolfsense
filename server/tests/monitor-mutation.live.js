@@ -83,7 +83,7 @@ try {
       (SELECT count(*)::int FROM public.users) AS users,
       (SELECT count(*)::int FROM public.monitors) AS monitors
   `);
-  assert.deepEqual(identity, { name: 'wolfsense_monitor_mutation_test', port: Number(target.port), migrations: 14, users: 0, monitors: 0 });
+  assert.deepEqual(identity, { name: 'wolfsense_monitor_mutation_test', port: Number(target.port), migrations: 15, users: 0, monitors: 0 });
   const owner = await account('mutation-owner');
   const other = await account('mutation-other');
   const [id, raceId] = await seed(owner, 20);

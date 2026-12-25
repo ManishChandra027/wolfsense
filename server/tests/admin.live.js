@@ -40,6 +40,11 @@ try {
   assert.deepEqual((await db.query('SELECT * FROM users')).rows, [{ ...original, role: 'USER', is_suspended: false }]);
   await assert.rejects(db.query("UPDATE users SET role = 'ROOT'"), { code: '23514' });
   await assert.rejects(db.query('UPDATE users SET role = NULL'), { code: '23502' });
+  const { rows: [legacy] } = await db.query(`INSERT INTO monitors (user_id, name, target_url, is_active, next_check_at)
+    VALUES ($1, 'Legacy', 'https://example.test', false, NULL) RETURNING *`, [original.id]);
+  migrate(2);
+  assert.deepEqual((await db.query('SELECT * FROM monitors')).rows, [{ ...legacy, paused_by_admin: false }]);
+  await db.query('DELETE FROM monitors WHERE id = $1', [legacy.id]);
   const credentials = { email, password: 'disposable test password' };
   const signup = await post('register').send({ ...credentials, fullName: 'Admin Test' }).expect(201);
   assert.equal(signup.body.data.user.isSuspended, false);
@@ -84,7 +89,6 @@ try {
       ($1, 'Paused', 'https://example.com', false, NULL),
       ($2, 'Other', 'https://example.com', true, now()) RETURNING *`, [owner, adminId],
   );
-  migrate(1);
   for (const existing of [first, second, paused, other]) existing.paused_by_admin = false;
   assert.deepEqual((await db.query('SELECT * FROM monitors WHERE id = $1', [paused.id])).rows[0], paused);
   const read = (path) => request(app).get('/api/v1/admin/' + path);
@@ -126,6 +130,54 @@ try {
     [first.id],
   );
   assert.ok(await findIncidentEmail(incident.id));
+  const settings = async () => (await asAdmin('settings').expect(200)).body.data;
+  const patch = (body, cookie = cookies) => request(app).patch('/api/v1/admin/settings')
+    .set('Cookie', cookie).set('X-CSRF-Protection', '1').send(body);
+  const defaults = { registrationEnabled: true, monitoringEnabled: true, incidentEmailsEnabled: true };
+  assert.deepEqual(await settings(), defaults);
+  await read('settings').expect(401);
+  await read('settings').set('Cookie', session).expect(403);
+  await patch(defaults, '').expect(401);
+  await patch(defaults, session).expect(403);
+  await request(app).patch('/api/v1/admin/settings').set('Cookie', cookies).send(defaults).expect(403);
+  for (const body of [{}, { monitoringEnabled: 0 }, { incidentEmailsEnabled: 'false' }, { unsupported: true }]) {
+    await patch(body).expect(400);
+  }
+  await patch({ registrationEnabled: false }).expect(200);
+  const applicant = { ...credentials, email: 'new@example.test', fullName: 'Registration Fixture' };
+  assert.equal((await post('register').send(applicant).expect(403)).body.code, 'REGISTRATION_DISABLED');
+  assert.equal((await request(app).get('/api/v1/auth/registration-status').expect(200)).body.data.registrationEnabled, false);
+  await post('login').send(normal).expect(200);
+  const runningBeforeDisable = acquireMonitorExecution(first.id, 'SCHEDULED');
+  await patch({ monitoringEnabled: false }).expect(200);
+  assert.equal(runningBeforeDisable.signal.aborted, true);
+  runningBeforeDisable.release();
+  assert.deepEqual(await settings(), { ...defaults, monitoringEnabled: false, registrationEnabled: false });
+  const restart = run('--input-type=module', '-e', `
+    import { readSettings } from './src/repositories/settings.repository.js';
+    import { closeDatabasePool } from './src/db/index.js';
+    if ((await readSettings()).monitoringEnabled !== false) process.exitCode = 1;
+    await closeDatabasePool();
+  `);
+  assert.equal(restart.status, 0);
+  assert.deepEqual(await listDueMonitorIds(20, []), []);
+  assert.equal(await reserveDueMonitor(first.id), undefined);
+  const disabled = await request(app).post('/api/v1/monitors/' + first.id + '/checks')
+    .set('Cookie', session).set('X-CSRF-Protection', '1').send({ attemptId: randomUUID() }).expect(403);
+  assert.equal(disabled.body.code, 'MONITORING_DISABLED');
+  assert.equal((await recordMonitorCheck(snapshot, result, 'SCHEDULED', randomUUID())).reason, 'MONITORING_DISABLED');
+  assert.equal((await db.query('SELECT status FROM incidents')).rows[0].status, 'OPEN');
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM monitor_checks')).rows[0].n, 1);
+  assert.deepEqual((await db.query('SELECT * FROM monitors WHERE id = $1', [first.id])).rows[0], first);
+  assert.equal(await findIncidentEmail(incident.id), undefined);
+  await patch({ monitoringEnabled: true, incidentEmailsEnabled: false }).expect(200);
+  assert.equal(await findIncidentEmail(incident.id), undefined);
+  assert.equal((await listDueMonitorIds(20, [])).length, 3);
+  assert.ok(await reserveDueMonitor(first.id));
+  assert.equal(await reserveDueMonitor(first.id), undefined);
+  await patch({ registrationEnabled: true, incidentEmailsEnabled: true }).expect(200);
+  assert.ok(await findIncidentEmail(incident.id));
+  assert.deepEqual(await settings(), defaults);
   // A failed cancellation must roll back both the owner flag and monitor pause.
   await db.query(`CREATE FUNCTION reject_cancel() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN RAISE EXCEPTION 'fixture'; END; $$;
@@ -220,6 +272,7 @@ try {
   assert.equal((await db.query('SELECT id FROM monitor_checks')).rowCount, 0);
   assert.equal((await db.query('SELECT id FROM incidents')).rowCount, 0);
   assert.equal((await stats()).totalMonitors, 2);
+  await post('register').send(applicant).expect(201);
   const refresh = await post('refresh').set('Cookie', cookies).expect(200);
   assert.equal(refresh.body.data.user.role, 'ADMIN');
   await db.query("UPDATE users SET role = 'USER' WHERE email = $1", [email]);

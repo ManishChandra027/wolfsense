@@ -216,6 +216,9 @@ function withConfirmedWrite(snapshot, work, { signal, restoreOnExpiry = false } 
     } catch (error) {
       isCurrent(snapshot);
       const normalized = normalizeApiError(error);
+      if (normalized.code === 'MONITORING_DISABLED') {
+        store.dispatch(sessionAuthenticated({ ...currentUser(), monitoringEnabled: false }));
+      }
       if (normalized.code === 'ACCOUNT_SUSPENDED') {
         store.dispatch(sessionAuthenticated({ ...currentUser(), isSuspended: true }));
       }

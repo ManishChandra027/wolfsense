@@ -1,3 +1,4 @@
+import { readSettings } from '../repositories/settings.repository.js';
 import { Router } from 'express';
 import {
   forgotPassword, login, logout, me, patchProfile, refresh, register, sendVerificationOtp, submitPasswordChange,
@@ -41,6 +42,11 @@ router.post(
   loginLimits.email,
   login,
 );
+
+router.get('/auth/registration-status', async (_request, response) => {
+  const { registrationEnabled } = await readSettings();
+  response.json({ success: true, message: 'Registration availability retrieved.', data: { registrationEnabled } });
+});
 
 router.get('/auth/me', requireAuth, me);
 router.get('/auth/admin', requireAuth, requireVerifiedUser, requireAdmin, me);

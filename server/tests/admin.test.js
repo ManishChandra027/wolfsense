@@ -17,7 +17,7 @@ const cookie = 'accessToken=' + signAccessToken(admin.id, randomUUID());
 const read = (path) => request(app).get('/api/v1/admin/' + path);
 beforeEach(() => query.mockReset().mockResolvedValue({ rows: [admin] }));
 
-it.each(['stats', 'users', 'monitors'])('requires a current verified administrator for %s', async (path) => {
+it.each(['stats', 'users', 'monitors', 'settings'])('requires a current verified administrator for %s', async (path) => {
   await read(path).expect(401);
   for (const user of [{ ...admin, role: 'USER' }, { ...admin, isEmailVerified: false }]) {
     query.mockResolvedValueOnce({ rows: [user] });

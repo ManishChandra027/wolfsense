@@ -5,6 +5,7 @@ import {
 import { matchPath } from 'react-router-dom';
 
 export const adminPath = '/admin';
+export const adminSettingsPath = '/admin/settings';
 export const adminMonitorsPath = '/admin/monitors';
 export const adminUsersPath = '/admin/users';
 export const dashboardPath = '/dashboard';
@@ -63,6 +64,7 @@ export const dashboardItems = navigationGroups.flatMap(({ items }) => items);
 export const plannedModules = dashboardItems.filter(({ status }) => status === 'planned');
 
 export function getDashboardPageTitle(pathname) {
+  if (matchPath(adminSettingsPath, pathname)) return 'Application settings';
   if (matchPath(adminMonitorsPath, pathname)) return 'Monitor management';
   if (matchPath(adminUsersPath, pathname)) return 'User management';
   if (matchPath(`${monitorsPath}/:monitorId`, pathname)) return 'Monitor details';

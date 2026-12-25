@@ -20,6 +20,6 @@ export async function preferences(request, response) {
   response.set('X-WolfSense-Account', userId);
   response.json({
     success: true, message: update ? 'Alert preferences saved.' : 'Alert preferences retrieved.',
-    data: { ...saved, deliveryConfigured: deliveryConfigured() },
+    data: { emailEnabled: saved.emailEnabled, deliveryConfigured: deliveryConfigured() && saved.globallyEnabled },
   });
 }

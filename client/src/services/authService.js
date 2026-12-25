@@ -7,8 +7,8 @@ export function publicUser(user) {
       typeof user.isEmailVerified !== 'boolean') {
     throw new PublicApiError(normalizeApiError());
   }
-  const { id, fullName, email, isEmailVerified, role, isSuspended } = user;
-  return { id, fullName, email, isEmailVerified, role, isSuspended };
+  const { id, fullName, email, isEmailVerified, role, isSuspended, monitoringEnabled } = user;
+  return { id, fullName, email, isEmailVerified, role, isSuspended, monitoringEnabled };
 }
 
 async function request(method, url, data, returnsUser = false) {
@@ -40,3 +40,8 @@ export const resetPassword = ({ newPassword }) => request('post', '/auth/reset-p
 export const updateProfile = ({ fullName }) => request('patch', '/auth/profile', { fullName }, true);
 export const changePassword = ({ currentPassword, newPassword }) =>
   request('post', '/auth/change-password', { currentPassword, newPassword });
+
+export async function registrationAvailable(signal) {
+  const { data } = await api.get('/auth/registration-status', { signal });
+  return data?.data?.registrationEnabled !== false;
+}

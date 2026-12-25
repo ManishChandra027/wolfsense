@@ -20,6 +20,7 @@ WolfSense uses one PostgreSQL database. Application queries use the `pg` pool an
 | `1798156800000_add-user-role.js` | Adds required `users.role` with a check allowing only `USER` and `ADMIN`. Existing and new accounts default to `USER`. |
 | `1798243200000_add-user-suspension.js` | Adds `users.is_suspended BOOLEAN NOT NULL DEFAULT FALSE` for existing and new accounts. |
 | `1798329600000_admin-monitor-pause.js` | Adds `monitors.paused_by_admin BOOLEAN NOT NULL DEFAULT FALSE`. A check prevents activation while set. Rollback removes the restriction and preserves the paused state. |
+| `1798416000000_app-settings.js` | Seeds one row in `app_settings`. Registration, monitoring and incident emails default to enabled. Production grants the runtime role SELECT and UPDATE on the three switches only. Rollback drops the table and its saved values. |
 
 ## Tables and constraints
 
@@ -70,7 +71,7 @@ Migration 1797724800000 adds `users.incident_email_alerts_enabled BOOLEAN NOT NU
 
 ## Administrator access
 
-Apply all 14 migrations before running the updated API. Register and verify the account normally. Confirm the intended email with the account owner. Replace `<email>` in one of these commands from the repository root.
+Apply all 15 migrations before running the updated API. Register and verify the account normally. Confirm the intended email with the account owner. Replace `<email>` in one of these commands from the repository root.
 
 - Local with `server/.env` configured for the database owner — `npm --prefix server run admin:promote -- "<email>"`
 - Local Compose — `docker compose run --rm --no-deps migrate node src/cli/promote-admin.js "<email>"`
