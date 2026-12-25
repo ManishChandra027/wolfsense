@@ -79,7 +79,7 @@ changes with PostgreSQL before updating the connection settings.
 
 This stack explicitly sets `NODE_ENV=development` for loopback HTTP with
 HttpOnly, SameSite=Lax cookies without the Secure flag. Monitoring and email
-remain disabled by default. For Task 05, separate the migration owner from
+remain disabled by default. For EC2, separate the migration owner from
 the least-privilege runtime role and use production mode, HTTPS origins,
 Secure cookies, all six SMTP settings and an independent OTP HMAC secret.
 Keep production egress checks in place.

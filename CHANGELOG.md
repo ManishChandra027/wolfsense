@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.0.0
+
+Containerized deployment for local demonstrations and a single EC2 host.
+
+- Build a non-root Node API and a static React frontend served by Nginx. Compose starts PostgreSQL 18, runs migrations once per startup sequence and gates web traffic on API readiness.
+- Terminate HTTPS and WSS at host Nginx. Preserve authenticated dashboard updates and restrict forwarded IP handling to the configured proxy chain.
+- Separate production administration, migration and runtime permissions. Protect backend egress and keep monitoring and incident delivery off by default.
+- Create private PostgreSQL dumps and rehearse restoration in a separate database. See the [deployment guide](docs/ec2.md) for updates and rollback.
+- Upgrading from V2 requires no new application migrations. Use a fresh production volume for role initialization. Existing installations need a reviewed data and migration-ledger transfer before switching configurations.
+
+[Live application](https://wolfsense.online/) · [Verification evidence](docs/deployment-readiness.md#v3-release-verification)
+
 ## 2.0.0
 
 Controlled local release for monitoring incidents and recovery.

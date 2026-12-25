@@ -1,10 +1,14 @@
 # WolfSense
 
+[Live application](https://wolfsense.online/) · [Release notes](CHANGELOG.md) · [EC2 deployment](docs/ec2.md)
+
 WolfSense is a web app for checking HTTP and HTTPS endpoints. It records when a check succeeds, fails, or cannot determine availability, and shows how response times change over time.
 
 ## About the project
 
-When an API or website becomes slow, a single request only tells you what is happening now. WolfSense keeps a short history so you can compare recent results, see when problems started, and separate results for an old URL from those for its replacement. Version 2.0.0 is for controlled local use and portfolio demonstrations.
+When an API or website becomes slow, a single request only tells you what is happening now. WolfSense keeps a short history so you can compare recent results, see when problems started, and separate results for an old URL from those for its replacement.
+
+Version 3.0.0 packages the application with Docker Compose for local demonstrations and a single Ubuntu EC2 host. The production configuration keeps outbound checks and incident emails disabled. Account verification and recovery use SMTP separately.
 
 ## Features
 
@@ -33,21 +37,23 @@ These views use synthetic data from a local test database.
 | Data | PostgreSQL stores accounts, sessions, schedules, observations, incidents and preferences. Parameterized SQL makes ownership checks and transactions explicit. node-pg-migrate tracks schema changes. |
 | Authentication | Argon2id hashes passwords. HttpOnly cookies carry session credentials, and Nodemailer sends account and incident messages. |
 | Testing | Vitest, Testing Library, and Supertest cover isolated behavior. Live scripts use disposable PostgreSQL and Chromium. |
+| Deployment | Docker Compose coordinates Nginx, the API, a one-shot migration job and PostgreSQL 18. Host Nginx and Certbot provide HTTPS and WSS. |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Browser[React browser client] -->|Same-origin /api/v1| API[Express API]
-    API --> DB[(PostgreSQL)]
+    Browser[Browser] <-->|HTTPS and WSS| Edge[Host Nginx]
+    Edge <--> Web[React assets on container Nginx]
+    Web <-->|REST and Socket.IO| API[Express API]
+    API --> DB[(PostgreSQL 18 on persistent storage)]
+    Migrate[One-shot migrations] --> DB
     API --> SMTP[SMTP provider]
     DB --> Scheduler[Scheduler in the Express process]
     API --> Engine[Shared check engine]
     Scheduler --> Engine
     Engine --> Target[Public HTTP or HTTPS endpoint]
     Engine -->|Check result| API
-    API -->|After commit| Live[Socket.IO]
-    Live -->|Monitor ID| Browser
 ```
 
 Manual and scheduled checks use the same execution rules. The scheduler saves its next due time in PostgreSQL. Each observation records the current target revision so a URL change starts a separate statistics history. [Architecture notes](docs/architecture.md)
@@ -62,6 +68,9 @@ The verified dashboard uses one WebSocket per tab. A private room receives a mon
 
 ```text
 client/             React app and UI tests
+compose.yaml        Local stack and service dependencies
+compose.production.yaml  EC2 overrides
+deploy/             Host Nginx, role initialization and backup tools
 server/src/         Express API, services, and SQL repositories
 server/migrations/  PostgreSQL migrations
 server/tests/       API, transport, and database tests
@@ -69,6 +78,27 @@ docs/               API, database, design, and deployment notes
 ```
 
 ## Getting started
+
+### Docker Compose quick start
+
+Use Linux containers and Docker Compose v2.17 or newer. From the repository
+root, copy `.env.example` to `.env` only if it does not exist. Fill each blank
+with a different random 64-character hex value. See the
+[local setup](docs/setup.md#local-stack-with-docker-compose) for key generation.
+
+```sh
+docker compose config --quiet
+docker compose build backend frontend
+docker compose up -d
+docker compose ps -a
+```
+
+Open [the local app](http://127.0.0.1:8080). PostgreSQL must be healthy,
+migrations must exit successfully and the API must report ready before Nginx
+starts. `docker compose down` retains database data. Local HTTP is for loopback
+use only. For source-based development, follow the steps below.
+
+### Running from source
 
 Use Node.js 24.15+ on the 24.x line or Node.js 26 and npm, PostgreSQL with the `psql` command-line tools, and a current browser with Web Locks support. The local setup was verified with Node.js 24.22.1 and PostgreSQL 18.
 
@@ -162,13 +192,22 @@ On slower machines, run `npm test -- --maxWorkers=3 --testTimeout=20000` to give
 
 Live suites require their own fresh PostgreSQL databases. Browser suites also use Chromium. [Live test setup](docs/setup.md#live-tests) · [Release verification](CHANGELOG.md)
 
+## Deployment and recovery
+
+The [EC2 guide](docs/ec2.md) covers DNS, TLS renewal, production secrets,
+updates and rollback. Only host Nginx handles public web traffic. The
+production stack uses a private migration ledger, a restricted runtime role
+and a backend egress firewall. The [security checklist](docs/deployment-readiness.md)
+explains which proxy addresses can supply client IPs.
+
+On the configured EC2 host, `sudo sh deploy/backup.sh` creates a private
+PostgreSQL dump. Run `sudo sh deploy/restore-check.sh /absolute/path/to/dump`
+with a trusted backup to check recovery in a separate database. Keep encrypted
+copies off-host. A persistent volume alone cannot recover a lost host.
+
 ## Known limitations
 
-- Live delivery runs in one process with no event replay. Email is best effort and can be lost on shutdown, saturation or SMTP errors. SMTP acceptance does not guarantee inbox delivery. Production Nginx and WSS have not been verified.
+- Live delivery runs in one process with no event replay. Email is best effort and can be lost on shutdown, saturation or SMTP errors. SMTP acceptance does not guarantee inbox delivery.
 - Checks and request limits run in one process. Scheduled checks can slip under load. Uptime is an estimate based on recorded samples.
-- Email verification and password recovery require SMTP. The release checks use fake mail. Real inbox delivery remains unverified.
-- Public deployment requires HTTPS, a reviewed proxy, isolated outbound networking, and an operational backup plan. [Deployment checklist](docs/deployment-readiness.md)
-
-## Future improvements
-
-Docker and deployment are the next milestone. Durable retries and distributed coordination remain future work.
+- Account email requires a configured provider. The local Compose defaults omit SMTP.
+- One EC2 host is a single point of failure. Test backups and review outbound controls before enabling monitoring for public targets.

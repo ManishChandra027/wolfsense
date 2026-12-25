@@ -1,11 +1,12 @@
 # WolfSense on one Ubuntu EC2 instance
 
-**Configuration complete. Live deployment pending.** Use a new, dedicated host
-and an unused subdomain. Leave RareWolf, its DNS and its security groups alone.
+The [live application](https://wolfsense.online/) uses a single EC2 host.
+These instructions cover a fresh deployment. Use a dedicated host and an
+unused subdomain. Keep existing sites and DNS records separate.
 Follow one numbered step at a time. Stop on any error. Share only redacted
 results, never private keys, cookies, connection strings or environment files.
 
-## 1. Local terminal — publish the reviewed commit
+## 1. Local terminal — identify the reviewed commit
 
 In PowerShell from the WolfSense repository root, inspect the outgoing commit.
 Uncommitted edits stay on your computer. Do not stage them.
@@ -17,11 +18,11 @@ git log --oneline origin/main..main
 git show --stat -1
 ```
 
-Expect only the Task 05 commit and the ManishChandra027/wolfsense1.0 remote.
-After checking the diff, run these commands yourself. Save the full SHA.
+Confirm the ManishChandra027/wolfsense remote. Choose a reviewed revision
+already published on the remote. For a deployment from main, compare the
+two hashes below and save the full SHA.
 
 ```powershell
-git push origin main
 git rev-parse HEAD
 git ls-remote origin refs/heads/main
 ```
@@ -105,9 +106,9 @@ Check existing Docker networks for overlap. Keep Docker access restricted to sud
 
 ```bash
 cd ~
-git clone https://github.com/ManishChandra027/wolfsense1.0.git wolfsense
+git clone https://github.com/ManishChandra027/wolfsense.git wolfsense
 cd ~/wolfsense
-git switch --detach YOUR_FULL_TASK_05_SHA
+git switch --detach YOUR_REVIEWED_COMMIT_SHA
 git rev-parse HEAD
 git status --short
 ```

@@ -1,6 +1,26 @@
 # Deployment readiness
 
-**Task 05 configuration complete, deployment pending.** Follow the
+## V3 release verification
+
+The operator confirmed manual deployment verification on EC2. Public checks
+at [wolfsense.online](https://wolfsense.online/) returned an HTTP 301 to HTTPS,
+a browser-trusted TLS 1.3 connection, and HTTP 200 for the homepage and a
+direct reload of [Monitoring workflow](https://wolfsense.online/monitoring-workflow).
+[Health](https://wolfsense.online/api/v1/health) and
+[readiness](https://wolfsense.online/api/v1/ready) returned 200 with the API
+and database reporting UP.
+
+The release review did not independently inspect the running revision,
+host changes, container status, port bindings, resource usage, renewal timer
+or live credentials. Authenticated operations, Secure cookies, WSS, role
+separation, proxy limits, network filtering and recovery have prior local
+evidence below. Public probes alone cannot verify those controls. The
+repository disables external checks and incident mail in the production
+override. Live flag values were not collected.
+
+## Deployment scope
+
+Follow the
 [manual EC2 guide](ec2.md) on a dedicated machine. The local stack uses HTTP.
 The production override uses a separate project and volume, a single API
 process and an exact HTTPS origin. Leave monitoring and incident delivery off.
