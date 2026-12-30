@@ -60,9 +60,16 @@ export function monitorUpdated(userId, monitorId) {
     sessions.get(sessionId).then((user) => {
       if (!socket.connected) return;
       if (!user?.isEmailVerified || Date.now() >= expiresAt) return socket.disconnect(true);
+      // A null ID invalidates the whole account on suspension or reactivation.
+      if (user.isSuspended && monitorId !== null) return;
       socket.emit('monitor:updated', { monitorId });
     }).catch(() => socket.disconnect(true));
   }
+}
+
+export function monitoringSettingChanged() {
+  // The existing account invalidation asks connected dashboards to refresh /me.
+  io?.emit('monitor:updated', { monitorId: null });
 }
 
 export async function stopMonitorLive() {

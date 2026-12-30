@@ -64,7 +64,7 @@ function fixture(range = '24h', outcome = latest, monitor = saved) {
     range, bucketInterval: { '1h': '1m', '24h': '15m', '7d': '1h', '30d': '6h' }[range], from: '2026-12-05T12:30:00.000Z', to: now,
     monitor: { id: monitor.id, name: monitor.name, isActive: monitor.isActive, targetRevision: monitor.targetRevision,
       latestOutcome: checked ? outcome : null, latestCheckAt: checked ? now : null,
-      latestStatusCode, latestResponseTimeMs, latestFailureCode },
+      recentChecks: [], latestStatusCode, latestResponseTimeMs, latestFailureCode },
     summary: { ...measures, manualChecks: 0, scheduledChecks: measures.totalChecks },
     series: [
       { bucketStart: '2026-12-06T11:00:00.000Z', ...empty },
@@ -564,4 +564,39 @@ it('discards reads across monitor navigation and account changes', async () => {
   await screen.findByRole('button', { name: 'Retry loading monitor' });
   expect(screen.queryByRole('heading', { name: secondMonitor.name })).not.toBeInTheDocument();
   expect(screen.queryByText('UP', { exact: true, selector: 'span' })).not.toBeInTheDocument();
+});
+
+it('fits the newest checks into the existing availability card without fetching again', async () => {
+  const stats = fixture();
+  stats.monitor.recentChecks = Array.from({ length: 60 }, (_, i) => ({
+    checkedAt: new Date(Date.parse(now) - (59 - i) * 60000).toISOString(),
+    source: 'SCHEDULED', outcome: i === 58 ? 'DOWN' : 'UP',
+    statusCode: i === 58 ? 503 : 200, responseTimeMs: i, failureCode: i === 58 ? 'HTTP_STATUS_ERROR' : null,
+  }));
+  Object.assign(stats.summary, { totalChecks: 75, upChecks: 74, downChecks: 1 });
+  handle = (config) => config.url.endsWith('/stats') ? stats : { monitor: saved };
+  let resize;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  try {
+    open();
+    const card = within(await screen.findByRole('region', { name: 'Latest observed availability' }));
+    const strip = within(card.getByRole('list'));
+    expect(strip.getAllByRole('button')).toHaveLength(60);
+    expect(card.getByText('Showing latest 60')).toBeVisible();
+    expect(card.getByText(/74 up · 1 down/)).toBeVisible();
+    act(() => resize([{ contentRect: { width: 320 } }]));
+    const bars = strip.getAllByRole('button');
+    expect(bars).toHaveLength(20);
+    expect(card.getByText('Showing latest 20')).toBeVisible();
+    fireEvent.mouseEnter(bars.at(-2));
+    expect(card.getByRole('tooltip')).toHaveTextContent('Scheduled · HTTP 503 · 58 ms');
+    expect(statistics()).toHaveLength(1);
+    expect(historyRequests()).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

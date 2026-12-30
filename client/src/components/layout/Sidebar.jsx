@@ -1,10 +1,13 @@
 import { ChevronDown, Layers3, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { useSelector } from 'react-redux';
+import { selectIsAdmin } from '../../features/auth/authSelector.js';
 import { NavLink, useLocation } from 'react-router-dom';
 import Button from '../common/Button.jsx';
 import Brand from './Brand.jsx';
 import { dashboardPath, navigationGroups } from '../../config/navigation.js';
 
 export function SidebarNavigation({ id, collapsed = false, onNavigate }) {
+  const isAdmin = useSelector(selectIsAdmin);
   const { pathname } = useLocation();
   return (
     <nav id={id} aria-label="Dashboard" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-2 py-3">
@@ -12,7 +15,7 @@ export function SidebarNavigation({ id, collapsed = false, onNavigate }) {
         const planned = items.every(({ status }) => status === 'planned');
         const links = (
           <ul className={planned ? 'mt-1 space-y-1' : 'space-y-1'}>
-            {items.map(({ path, label: name, Icon, status, matchChildren }) => {
+            {items.filter(({ adminOnly }) => !adminOnly || isAdmin).map(({ path, label: name, Icon, status, matchChildren }) => {
               const planned = status === 'planned';
               const linkName = planned ? `${name}, planned` : name;
               return (
@@ -35,7 +38,7 @@ export function SidebarNavigation({ id, collapsed = false, onNavigate }) {
             <details key={label} className="group border-t border-border pt-2"
               open={items.some(({ path }) => path === pathname) || undefined}>
               <summary aria-label={label} title={collapsed ? label : undefined}
-                className={`flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-secondary-foreground hover:bg-control-hover [&::-webkit-details-marker]:hidden ${collapsed ? 'justify-center' : 'px-3'}`}>
+                className={`flex min-h-11 list-none items-center gap-2 rounded-md text-secondary-foreground hover:bg-control-hover [&::-webkit-details-marker]:hidden ${collapsed ? 'justify-center' : 'px-3'}`}>
                 <Layers3 size={17} aria-hidden="true" className="shrink-0" />
                 {!collapsed && <>
                   <span className="font-medium">{label}</span>

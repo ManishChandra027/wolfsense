@@ -38,7 +38,7 @@ function CheckExample() {
           <button key={index} type="button" aria-pressed={selected === index}
             aria-label={'Check ' + (index + 1) + (check.code === 200 ? ' UP' : ' DOWN')}
             onClick={() => setSelected(index)}
-            className="grid min-h-14 cursor-pointer place-items-center gap-1 rounded-md p-1 text-xs tabular-nums text-secondary-foreground hover:bg-control-hover aria-pressed:bg-elevated aria-pressed:font-bold aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-foreground">
+            className="grid min-h-14 place-items-center gap-1 rounded-md p-1 text-xs tabular-nums text-secondary-foreground hover:bg-control-hover aria-pressed:bg-elevated aria-pressed:font-bold aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-foreground">
             <span className={'h-4 w-full rounded-sm ' + (check.code === 200 ? 'bg-primary' : 'border-2 border-dashed border-danger')} />
             {index + 1}
           </button>

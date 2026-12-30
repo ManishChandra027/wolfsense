@@ -58,7 +58,7 @@ describe('POST /api/v1/auth/register', () => {
     });
     expect(query).toHaveBeenCalledTimes(1);
     const [sql, [fullName, email, passwordHash]] = query.mock.calls[0];
-    expect(sql).toContain('VALUES ($1, $2, $3)');
+    expect(sql).toContain('SELECT $1, $2, $3 FROM public.app_settings WHERE singleton AND registration_enabled FOR SHARE');
     expect(sql).not.toContain(fullName);
     expect(sql).not.toContain(email);
     expect(fullName).toBe(user.fullName);
@@ -89,6 +89,8 @@ describe('POST /api/v1/auth/register', () => {
     ['oversized password', { ...credentials, password: '🐺'.repeat(129) }, 'password'],
     ['invalid Unicode password', { ...credentials, password: 'invalid-password-\uD800' }, 'password'],
     ['non-object body', [], 'body'],
+    ['suspension', { ...credentials, isSuspended: false }, 'body'],
+    ['role escalation', { ...credentials, role: 'ADMIN' }, 'body'],
     ['unexpected field', { ...credentials, 'private-key-marker': 'private-value-marker' }, 'body'],
   ])('rejects %s before hitting the database', async (_label, body, field) => {
     const response = await post().send(body).expect(400);

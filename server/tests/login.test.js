@@ -39,9 +39,10 @@ const account = {
   fullName: 'Example User',
   email: credentials.email,
   emailVerifiedAt: null,
+  role: 'USER',
 };
 const publicUser = {
-  id: account.id, fullName: account.fullName, email: account.email, isEmailVerified: false,
+  id: account.id, fullName: account.fullName, email: account.email, role: account.role, isEmailVerified: false,
 };
 let passwordHash;
 

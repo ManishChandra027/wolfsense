@@ -14,6 +14,7 @@ import { getSchedulerStatus, startMonitorScheduler, stopMonitorScheduler } from 
 import { monitorRetentionReady, startMonitorRetention, stopMonitorRetention } from '../src/services/monitor-retention.service.js';
 import { recordMonitorCheck } from '../src/services/monitor-check.service.js';
 
+vi.mock('../src/repositories/settings.repository.js', () => ({ readSettings: async () => ({ monitoringEnabled: true }) }));
 vi.mock('../src/config/env.js', () => ({ env: {} }));
 vi.mock('../src/config/logger.js', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock('../src/repositories/monitor.repository.js', () => ({
@@ -140,7 +141,7 @@ it('checks the schema and retention before dispatching up to five in a bounded b
   checks.resolve(up);
   await vi.advanceTimersByTimeAsync(0);
   expect(recordMonitorCheck).toHaveBeenCalledTimes(5);
-  expect(recordMonitorCheck.mock.calls[0]).toEqual([{ ...item, id: candidates[0] }, up, 'SCHEDULED', expect.any(String)]);
+  expect(recordMonitorCheck.mock.calls[0]).toEqual([{ ...item, id: candidates[0] }, up, 'SCHEDULED', expect.any(String), expect.any(AbortSignal)]);
   expect(new Set(recordMonitorCheck.mock.calls.map((call) => call[3])).size).toBe(5);
   expect(executingMonitorIds()).toEqual([]);
 });

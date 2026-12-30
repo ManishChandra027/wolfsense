@@ -22,7 +22,7 @@ const adapter = api.defaults.adapter;
 let calls, handle, cookieUser, user;
 
 const envelope = (data) => ({ success: true, message: 'Completed.', data });
-const list = (monitors, nextCursor = null) => envelope({ monitors, pagination: { limit: 10, hasMore: !!nextCursor, nextCursor } });
+const list = (monitors, nextCursor = null) => envelope({ monitors, usage: { used: monitors.length, limit: 5 }, pagination: { limit: 10, hasMore: !!nextCursor, nextCursor } });
 const recorded = (method) => calls.filter((call) => call.url.startsWith(path) && (!method || call.method === method));
 const button = (name) => screen.getByRole('button', { name });
 const dialog = () => screen.getByRole('dialog');
@@ -386,4 +386,66 @@ it('discards a pending check response when the account changes', async () => {
   expect(await screen.findByRole('button', { name: 'Check Now' })).toBeEnabled();
   expect(screen.queryByText('UP', { selector: 'span' })).not.toBeInTheDocument();
   expect(recorded('post')).toHaveLength(1);
+});
+
+it('keeps suspended accounts signed in with read and delete access only', async () => {
+  cookieUser = { ...account, isSuspended: true };
+  store.dispatch(sessionAuthenticated(cookieUser));
+  handle = () => list([second]);
+  open();
+  expect(await screen.findByText('Monitoring suspended')).toBeVisible();
+  expect(await screen.findByText(second.name)).toBeVisible();
+  for (const name of ['Add monitor', 'Edit', 'Resume']) expect(button(name)).toBeDisabled();
+  await user.click(button('Delete'));
+  expect(button('Delete permanently')).toBeEnabled();
+  cookieUser = account;
+  act(() => { store.dispatch(sessionAuthenticated(account)); });
+  await waitFor(() => expect(button('Resume')).toBeEnabled());
+  expect(screen.queryByText('Monitoring suspended')).toBeNull();
+});
+
+it('handles suspension during Check Now even if the detail response still shows active', async () => {
+  handle = (config) => config.method === 'post'
+    ? reject(config, 403, 'ACCOUNT_SUSPENDED', 'Monitoring is suspended for this account.')
+    : envelope({ monitor: first });
+  open(route + '/' + first.id);
+  await user.click(await screen.findByRole('button', { name: 'Check Now' }));
+  expect(await screen.findByText('Monitoring suspended')).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Delete' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Check Now' })).toBeNull();
+  expect(button('Edit')).toBeDisabled();
+  expect(store.getState().auth.status).toBe('authenticated');
+  expect(recorded('post')).toHaveLength(1);
+});
+
+it('displays total backend usage even on an empty filtered page and blocks creation over quota', async () => {
+  handle = () => envelope({ ...list([]).data, usage: { used: 4, limit: 3 } });
+  open();
+  expect(await screen.findByText(/4 \/ 3 monitors/)).toBeVisible();
+  expect(button('Add monitor')).toBeDisabled();
+});
+
+it('explains global capacity exhaustion on resume', async () => {
+  handle = (config) => config.method === 'patch'
+    ? reject(config, 409, 'GLOBAL_MONITOR_LIMIT_REACHED', 'Global active monitor limit reached.') : list([second]);
+  open();
+  await user.click(await screen.findByRole('button', { name: 'Resume' }));
+  expect(await screen.findByText('Global active monitor limit reached.')).toBeVisible();
+});
+
+it('explains an admin pause and disables owner resume', async () => {
+  handle = () => list([{ ...second, pausedByAdmin: true }]);
+  open();
+  expect(await screen.findByText(/Paused by an administrator/)).toBeVisible();
+  expect(button('Resume')).toBeDisabled();
+  expect(button('Edit')).toBeEnabled();
+});
+
+it('retains access to a globally disabled monitor without offering new checks', async () => {
+  cookieUser = { ...account, monitoringEnabled: false };
+  store.dispatch(sessionAuthenticated(cookieUser));
+  open(route + '/' + first.id);
+  expect(await screen.findByText(/Monitoring services are temporarily disabled/)).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Edit' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Check Now' })).toBeNull();
 });

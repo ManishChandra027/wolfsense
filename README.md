@@ -4,11 +4,19 @@ WolfSense is a web app for checking HTTP and HTTPS endpoints. It records when a 
 
 ## About the project
 
-When an API or website becomes slow, a single request only tells you what is happening now. WolfSense keeps a short history so you can compare recent results, see when problems started, and separate results for an old URL from those for its replacement. Version 2.0.0 is for controlled local use and portfolio demonstrations.
+When an API or website becomes slow, a single request only tells you what is happening now. WolfSense keeps a short history so you can compare recent results, see when problems started, and separate results for an old URL from those for its replacement. Version 3.0.0 is for controlled local use and portfolio demonstrations.
+
+## Admin panel
+
+With `server/.env` configured, run `npm --prefix server run migrate:up` from the project root before starting the updated API. [Promote a verified account](docs/database.md) with `npm --prefix server run admin:promote -- "your-email@example.com"`. Sign in or reload, then open [Admin Panel](http://localhost:5173/admin) to manage users, monitors and application settings.
+
+The defaults in `server/.env.example` allow two monitors per account (including paused monitors) and 20 active monitors across all accounts. Set `MAX_MONITORS_PER_USER` and `MAX_ACTIVE_MONITORS_GLOBAL` in `server/.env` and restart the API to change them. Existing monitors are preserved.
 
 ## Features
 
-- Register, verify an email address, sign in, recover a password, and manage account settings.
+- Sign in automatically after registration and verify your email. If sign-in fails, retry from the login page.
+- Recover a password and manage account settings.
+- Review up to 60 recent checks in the selected time range on a monitor detail page.
 - Create, edit, pause, resume, and delete monitors for public HTTP(S) endpoints.
 - Run manual checks or schedule checks at a fixed interval. Both modes default to off.
 - View uptime and response-time charts and filter up to 30 days of history by outcome, source, or target revision.
@@ -128,7 +136,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173). Vite forwards API requests and WebSocket upgrades to Express on port 5000. The direct API endpoints `http://localhost:5000/api/v1/health` and `/api/v1/ready` report liveness and database connectivity. Apply all eleven migrations before use. Upgrading from V1 adds incidents and an account preference that defaults to off. `npm run migrate:down` rolls back the latest migration and can remove data. [Database setup and rollback](docs/database.md)
+Open [localhost:5173](http://localhost:5173). Vite forwards API requests and WebSocket upgrades to Express on port 5000. The direct API endpoints `http://localhost:5000/api/v1/health` and `/api/v1/ready` report liveness and database connectivity. Apply all 15 migrations before use. Upgrading from V2 adds four admin migrations. Upgrading from V1 adds incidents and an account preference that defaults to off. `npm run migrate:down` rolls back the latest migration and can remove data. [Database setup and rollback](docs/database.md)
 
 ## Environment variables
 

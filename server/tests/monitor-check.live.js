@@ -167,6 +167,8 @@ try {
   await assert.rejects(db.query('UPDATE public.monitors SET target_revision = 0 WHERE id = $1', [monitorId]),
     { code: '23514', constraint: 'monitors_target_revision_positive_check' });
 
+  const remaining = migrations.length - expected.length;
+  migrate('up', remaining);
   stage = 'exact timestamps, status classifications and schema constraints';
   const lowerId = '00000000-0000-4000-8000-000000000001';
   const higherId = '00000000-0000-4000-8000-000000000002';
@@ -233,8 +235,6 @@ try {
   assert.match(generated.id, /^[\da-f-]{36}$/);
 
   stage = 'canonical updates, stale results and historical revisions';
-  // The current PATCH repository uses the scheduler column.
-  migrate('up', 1);
   const same = await updateMonitor(owner.id, monitorId, { targetUrl: 'HTTPS://8.8.8.8:443/health' });
   assert.equal(same.targetUrl, originalUrl);
   assert.equal(Object.hasOwn(same, 'targetRevision'), false);
@@ -344,7 +344,7 @@ try {
   assert.equal((await record(unrelated, up, failedAttempt)).status, 'stored');
 
   stage = 'rollback and reapplication';
-  migrate('down', 1);
+  migrate('down', remaining);
   assert.deepEqual(await migrationHistory(), expected);
   const authBeforeRollback = await authData();
   const configurations = "SELECT to_jsonb(m) - 'target_revision' AS config FROM public.monitors m ORDER BY id";

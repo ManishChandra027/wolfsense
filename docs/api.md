@@ -7,6 +7,39 @@ All paths below are relative to `/api/v1`. Browser clients use the same origin a
 - Success responses have `success: true`, `message`, and `data` where listed. Error responses contain `success: false`, `message`, `code`, and `requestId`, with optional safe `details` for validation. The generated `X-Request-Id` header correlates with server logs.
 - Shared errors include `400 INVALID_JSON` or `VALIDATION_ERROR`, `413 PAYLOAD_TOO_LARGE` above 100 KB, `429 RATE_LIMITED` with `Retry-After`, and `500 INTERNAL_SERVER_ERROR`. The API returns `404 ROUTE_NOT_FOUND` for unknown routes.
 
+## Administrator reads
+
+Both endpoints require a verified administrator and return uncached responses. A missing session returns 401. Non-admin or unverified accounts receive 403. Invalid or unknown query fields return 400.
+
+- `GET /admin/stats` accepts no parameters. Data contains `totalUsers`, `activeUsers`, `suspendedUsers`, `totalMonitors`, `activeMonitors`, `pausedMonitors` and `activeMonitorLimit`. Active accounts include every unsuspended user regardless of email verification or session activity.
+- `GET /admin/users` accepts optional `search` (literal case-insensitive name or email substring, up to 254 characters), `status` (`all`, `active`, `suspended`), `limit` (1–20, default 10) and `cursor`. Rows are newest first, ordered by registration time and UUID. Pass `data.pagination.nextCursor` with the same search and status for the next page.
+- Each entry in `data.users` includes the public user fields, UTC `createdAt`, `totalMonitors` and `activeMonitors`. Treat search terms and cursors as private account information.
+
+## Global application settings
+
+Verified administrators can read `GET /api/v1/admin/settings` and send a CSRF-protected `PATCH /api/v1/admin/settings`. Both return `registrationEnabled`, `monitoringEnabled` and `incidentEmailsEnabled` in `data`. All default to true. Send a nonempty subset of these keys with JSON boolean values. Omitted settings retain their values.
+
+- Public `GET /api/v1/auth/registration-status` returns only `registrationEnabled` in `data`. Disabled registration rejects new accounts with 403 `REGISTRATION_DISABLED`. Login, verification and password recovery remain available.
+- Authenticated users see `monitoringEnabled` on their user record. Disabling monitoring stops scheduler reservations, cancels local checks and rejects manual checks with 403 `MONITORING_DISABLED`. Individual pauses, suspensions and history survive. When enabled again, eligible overdue monitors run once and schedule from the current time.
+- Disabling incident emails suppresses opening and recovery messages. Incident tracking and saved opt-ins continue. Re-enabling permits future eligible notifications subject to existing mail configuration. Messages already handed to SMTP cannot be recalled.
+
+## Admin monitor management
+
+Verified administrators use `/admin/monitors` in the dashboard. The following API paths use the same session and CSRF requirements as the suspension endpoint for writes.
+
+- `GET /admin/monitors` returns `data.monitors` and cursor pagination. Supports `search` for monitor name or URL, `owner` for owner name or email, exact `ownerId`, `limit` (1–20, default 10), `cursor` and `status` (all, active, paused, admin-paused, pending, up, down or unknown). Use the same filters between pages. Active status reflects the latest stored observation for the current target revision.
+- `POST /admin/monitors/:monitorId/pause` enforces an administrator pause, including on an already paused monitor. Normal owner edits preserve the restriction. Owner resume returns `403 MONITOR_ADMIN_PAUSED`.
+- `POST /admin/monitors/:monitorId/resume` checks suspension and global capacity before atomically clearing the restriction and activating the monitor.
+- `DELETE /admin/monitors/:monitorId` permanently removes the monitor and its history and incidents. All three actions take no body or an empty JSON object. No admin URL or interval editing is supported.
+
+## Account suspension
+
+`PATCH /admin/users/:userId/suspension` requires a verified administrator session, a UUID and the usual CSRF header. Send only `{"isSuspended":true}` to suspend or `{"isSuspended":false}` to reactivate. A successful request returns 200 with `data.user.id` and `data.user.isSuspended`. Repeating the current state has no effect.
+
+Invalid input returns 400. Missing authentication returns 401. Unverified or non-admin callers and protected administrator targets return 403. Missing users return `404 USER_NOT_FOUND`.
+
+Suspended accounts retain authentication, account settings, reads and deletion of owned monitors. Monitor creation, PATCH and manual checks return `403 ACCOUNT_SUSPENDED`. Suspension pauses active monitors and cancels open incidents. Reactivation leaves monitors paused until the owner resumes them.
+
 ## Health and readiness
 
 | Request | Access and parameters | Response |
@@ -16,12 +49,13 @@ All paths below are relative to `/api/v1`. Browser clients use the same origin a
 
 ## Authentication and account
 
-An active access cookie is checked against a live database session. Session-protected routes can return `401 AUTH_REQUIRED`, `INVALID_ACCESS_TOKEN`, `ACCESS_TOKEN_EXPIRED`, or `SESSION_INVALID`. Verified routes also return `403 EMAIL_NOT_VERIFIED`. Public user objects contain `id`, `fullName`, `email`, and `isEmailVerified`.
+An active access cookie is checked against a live database session. Session-protected routes can return `401 AUTH_REQUIRED`, `INVALID_ACCESS_TOKEN`, `ACCESS_TOKEN_EXPIRED`, or `SESSION_INVALID`. Verified routes also return `403 EMAIL_NOT_VERIFIED`. Public user objects contain `id`, `fullName`, `email`, `isEmailVerified`, `isSuspended`, and `role` (`USER` or `ADMIN`). Registration and profile edits reject role and suspension inputs.
 
 | Request | Access | Input | Success | Other errors |
 | --- | --- | --- | --- | --- |
 | `POST /auth/register` | Public | `fullName`, `email`, `password` | `201`, `data.user`, initially unverified | `409 EMAIL_ALREADY_REGISTERED` |
 | `POST /auth/login` | Public | `email` and `password` | `200`, `data.user`, sets access and refresh cookies | `401 INVALID_CREDENTIALS` |
+| `GET /auth/admin` | Verified administrator | None | `200`, `data.user` | Shared session errors, `403 ADMIN_REQUIRED` |
 | `GET /auth/me` | Active session | None | `200`, `data.user` | Shared session errors |
 | `POST /auth/refresh` | Refresh cookie | No body needed | `200`, `data.user`, rotates both cookies | `401 REFRESH_REQUIRED`, `INVALID_REFRESH_TOKEN`, `SESSION_INVALID`, or `REFRESH_TOKEN_REUSED` |
 | `POST /auth/logout` | Refresh or active access cookie, optional | No body needed | `200`, clears both cookies. Revokes the identified session when present. | `500 INTERNAL_SERVER_ERROR` if revocation fails |
@@ -58,7 +92,9 @@ X-CSRF-Protection: 1
       "id": "a5ec5cc0-11d2-4d71-b05f-70cedc77d159",
       "fullName": "Casey Example",
       "email": "casey@example.test",
-      "isEmailVerified": false
+      "isEmailVerified": false,
+      "isSuspended": false,
+      "role": "USER"
     }
   }
 }
@@ -82,7 +118,7 @@ All monitor endpoints require a verified active session. UUIDs identify monitors
 | `GET /monitors/:monitorId/stats` | UUID and optional `range` | `200` with a window, summary, `monitor.targetRevision`, and series | `404 MONITOR_NOT_FOUND` or `400 VALIDATION_ERROR` |
 | `GET /monitors/:monitorId/checks` | UUID and [history filters](#history) | `200` with `checks`, `pagination`, `targetRevision`, `range`, `from`, and `to` in `data` | `400 INVALID_HISTORY_CURSOR` or `409 STALE_HISTORY_CURSOR` |
 
-Monitor names have 1–100 code points. URLs are capped at 2048 characters, use public HTTP port 80 or HTTPS port 443, and cannot contain credentials or fragments. DNS admission checks the returned destination addresses. Keep secrets out of paths and query strings. Intervals are 60, 300, 900, 1800, or 3600 seconds. The default is 300. Each account can save 20 monitors, including paused monitors.
+Monitor names have 1–100 code points. URLs are capped at 2048 characters, use public HTTP port 80 or HTTPS port 443, and cannot contain credentials or fragments. DNS admission checks the returned destination addresses. Keep secrets out of paths and query strings. Intervals are 60, 300, 900, 1800, or 3600 seconds. The default is 300. GET /monitors includes `data.usage` with `used` and `limit` for all saved monitors, including paused monitors, regardless of pagination or filters. Creation at or above the account limit returns `409 MONITOR_LIMIT_REACHED`. Creation or resume at global active capacity returns `409 GLOBAL_MONITOR_LIMIT_REACHED`. The defaults are 2 saved monitors per account and 20 active monitors globally.
 
 Monitor list, create, and update return `id`, `name`, `targetUrl`, `intervalSeconds`, `isActive`, `createdAt`, and `updatedAt`. Detail GET also returns the positive integer `targetRevision`. Only a changed canonical target increments it. Pausing clears the schedule, and resuming makes the monitor eligible for a scheduled check. [Monitor configuration](architecture.md#monitor-configuration)
 
@@ -132,7 +168,7 @@ Use `range=1h`, `24h` (default), `7d`, or `30d`. Both endpoints return `range`, 
 - Dashboard summaries add `totalMonitors`, `activeMonitors`, `pausedMonitors`, `upMonitors`, `downMonitors`, `unknownMonitors`, and `pendingMonitors`. Each entry in `monitors` has `id`, `name`, `endpoint` (host and path only), `isActive`, `latestOutcome`, `latestCheckAt`, `uptimePercentage`, `averageResponseTimeMs`, `totalChecks`, `upChecks`, `downChecks`, `unknownChecks`, and `recentChecks`. Counts cover the full selected range. The latest status, timestamp and up to eight recent checks (oldest first) use the same range and current target. With no matching checks, the latest fields are null and `recentChecks` is empty.
 - Monitor GETs accept an optional `X-WolfSense-Account` precondition. Authentication still uses the access cookie. A mismatch returns 409 `SESSION_CHANGED` before monitor lookup. Matching requests receive the confirmed account ID in the same response header. Deploy the API before the client and preserve the header in both directions.
 - Per-monitor statistics include a top-level `schedulerStatus` (`available`, `unavailable` or `unknown`). Availability reflects recent successful polling in this process, not an individual check result. Paused monitors do not run automatically.
-- Per-monitor `monitor` has `id`, `name`, `isActive`, `targetRevision`, `latestOutcome`, `latestCheckAt`, `latestStatusCode`, `latestResponseTimeMs`, and `latestFailureCode`. The last retained observation for the current revision can predate the chosen window.
+- Per-monitor `monitor` has `id`, `name`, `isActive`, `targetRevision`, `latestOutcome`, `latestCheckAt`, `latestStatusCode`, `latestResponseTimeMs`, `latestFailureCode`, and `recentChecks` (up to 60 current-target checks in the selected range, oldest first). The last retained observation for the current revision can predate the chosen window.
 
 Uptime is `UP / (UP + DOWN) × 100`. Mean latency includes every measured response, including errors and zero-millisecond readings. Account totals use the underlying current-revision samples. [Statistics design](architecture.md#monitoring-statistics)
 

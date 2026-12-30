@@ -18,6 +18,8 @@ beforeEach(() => {
   vi.resetModules();
   vi.stubEnv('NODE_ENV', 'test');
   vi.stubEnv('PORT', undefined);
+  vi.stubEnv('MAX_MONITORS_PER_USER', undefined);
+  vi.stubEnv('MAX_ACTIVE_MONITORS_GLOBAL', undefined);
   vi.stubEnv('LOG_LEVEL', undefined);
   vi.stubEnv('ACCESS_TOKEN_SECRET', testSecret);
   vi.stubEnv('AUTH_TRUSTED_ORIGINS', undefined);
@@ -35,6 +37,7 @@ it.each(['postgres', 'postgresql'])('accepts a %s URL', async (protocol) => {
 
   const { env } = await import('../src/config/env.js');
   expect(env).toMatchObject({
+    MAX_MONITORS_PER_USER: 2, MAX_ACTIVE_MONITORS_GLOBAL: 20,
     NODE_ENV: 'test', PORT: 5000, DATABASE_URL: url, LOG_LEVEL: 'info', ACCESS_TOKEN_SECRET: testSecret,
   });
   expect(env.AUTH_TRUSTED_ORIGINS).toContain('http://localhost:5173');
@@ -164,4 +167,16 @@ it('supports validated implicit TLS port settings', async () => {
   configureMail({ SMTP_PORT: '465', SMTP_SECURE: 'true' });
   const { env } = await import('../src/config/env.js');
   expect(env).toMatchObject({ SMTP_PORT: 465, SMTP_SECURE: true });
+});
+
+it.each(['MAX_MONITORS_PER_USER', 'MAX_ACTIVE_MONITORS_GLOBAL'])('requires positive integer %s', async (key) => {
+  vi.stubEnv('DATABASE_URL', 'postgresql://localhost/wolfsense');
+  for (const value of ['0', '-1', '1.5', '', '1e2', '9007199254740992']) {
+    vi.resetModules();
+    vi.stubEnv(key, value);
+    await expect(import('../src/config/env.js')).rejects.toThrow(key);
+  }
+  vi.resetModules();
+  vi.stubEnv(key, '37');
+  expect((await import('../src/config/env.js')).env[key]).toBe(37);
 });

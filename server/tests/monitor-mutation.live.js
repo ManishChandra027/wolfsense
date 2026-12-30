@@ -6,6 +6,9 @@ import request from 'supertest';
 import { env } from '../src/config/env.js';
 import { closeDatabasePool, getPool } from '../src/db/index.js';
 
+// Exercise two full pages independently of the deployment defaults.
+env.MAX_MONITORS_PER_USER = 20;
+env.MAX_ACTIVE_MONITORS_GLOBAL = 21;
 const target = new URL(env.DATABASE_URL);
 assert.ok(env.NODE_ENV === 'test' && target.hostname === '127.0.0.1' &&
   target.pathname === '/wolfsense_monitor_mutation_test' && target.port && !target.search && !target.hash &&
@@ -65,11 +68,11 @@ async function waitForBlockedUpdates() {
     const { rows: [row] } = await db.query(`
       SELECT count(*)::int AS count FROM pg_stat_activity
       WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE $1
-    `, ['UPDATE public.monitors SET%']);
+    `, ['%FOR NO KEY UPDATE%']);
     if (row.count === 2) return;
     await delay(20);
   }
-  assert.fail('Expected two concurrent updates waiting for the monitor lock.');
+  assert.fail('Expected two concurrent updates waiting for the owner and monitor locks.');
 }
 
 let stage = 'disposable database identity';
@@ -80,7 +83,7 @@ try {
       (SELECT count(*)::int FROM public.users) AS users,
       (SELECT count(*)::int FROM public.monitors) AS monitors
   `);
-  assert.deepEqual(identity, { name: 'wolfsense_monitor_mutation_test', port: Number(target.port), migrations: 11, users: 0, monitors: 0 });
+  assert.deepEqual(identity, { name: 'wolfsense_monitor_mutation_test', port: Number(target.port), migrations: 15, users: 0, monitors: 0 });
   const owner = await account('mutation-owner');
   const other = await account('mutation-other');
   const [id, raceId] = await seed(owner, 20);

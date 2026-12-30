@@ -35,7 +35,7 @@ export default function DashboardHeader({ pathname, menuButtonRef, drawerId, onO
           closeAccountMenu(event.currentTarget);
         }
       }}>
-        <summary aria-label="Account menu" className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-md px-2 font-medium hover:bg-control-hover [&::-webkit-details-marker]:hidden">
+        <summary aria-label="Account menu" className="flex min-h-11 min-w-11 list-none items-center justify-center gap-2 rounded-md px-2 font-medium hover:bg-control-hover [&::-webkit-details-marker]:hidden">
           <UserRound size={17} aria-hidden="true" className="shrink-0" />
           <span className="hidden max-w-36 truncate sm:block">{user.fullName}</span>
           <ChevronDown size={14} aria-hidden="true" className="hidden shrink-0 group-open:rotate-180 sm:block" />

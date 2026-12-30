@@ -125,6 +125,10 @@ async function run() {
   assert.match(messages[1].text, /HTTP status: 200 OK/);
   assert.match(messages[1].text, /Response time: 5 ms/);
   assert.ok(messages.every((mail) => mail.to.address === 'incident@example.test'));
+  await db.query('UPDATE app_settings SET incident_emails_enabled = false');
+  assert.equal(await findIncidentEmail(incidentId), undefined);
+  await db.query('UPDATE app_settings SET incident_emails_enabled = true');
+  assert.ok(await findIncidentEmail(incidentId));
   await db.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [userId]);
   assert.equal(await findIncidentEmail(incidentId), undefined);
   await db.query('UPDATE users SET incident_email_alerts_enabled = false, email_verified_at = now() WHERE id = $1', [userId]);

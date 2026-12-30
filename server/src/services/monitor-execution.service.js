@@ -10,6 +10,10 @@ export function isMonitorExecuting(monitorId) {
   return executing.has(monitorId);
 }
 
+export function cancelMonitorExecution(monitorId) {
+  executing.get(monitorId)?.controller.abort();
+}
+
 export function executingMonitorIds() {
   return [...executing.keys()];
 }
@@ -22,17 +26,19 @@ export function availableMonitorSlots(source) {
 export function acquireMonitorExecution(monitorId, source) {
   if (shutdown.signal.aborted || executing.has(monitorId) || availableMonitorSlots(source) <= 0) return null;
   const done = Promise.withResolvers();
-  executing.set(monitorId, done.promise);
+  const controller = new AbortController();
+  executing.set(monitorId, { controller, promise: done.promise });
   count[source] += 1;
-  return () => {
-    if (executing.get(monitorId) !== done.promise) return;
+  const release = () => {
+    if (executing.get(monitorId)?.controller !== controller) return;
     executing.delete(monitorId);
     count[source] -= 1;
     done.resolve();
   };
+  return { release, signal: controller.signal };
 }
 
 export function stopMonitorExecutions() {
   shutdown.abort();
-  return Promise.all(executing.values());
+  return Promise.all([...executing.values()].map(({ promise }) => promise));
 }

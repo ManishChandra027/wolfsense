@@ -21,3 +21,11 @@ export async function requireAuth(request, response, next) {
   request.auth = { ...identity, user };
   next();
 }
+
+export function requireAdmin(request, _response, next) {
+  if (!request.auth?.user) throw new ApiError(401, 'Authentication is required.', 'AUTH_REQUIRED');
+  if (request.auth.user.role !== 'ADMIN') {
+    throw new ApiError(403, 'Administrator access is required.', 'ADMIN_REQUIRED');
+  }
+  next();
+}

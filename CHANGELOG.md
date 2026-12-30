@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.0.0
+
+- Added a protected admin panel for usage statistics, user suspension, monitor management and global settings.
+- Added configurable monitor limits. Defaults are two per account and 20 active across all accounts.
+- Sign in automatically after registration and continue to email verification. If sign-in fails, retry with the email already filled in.
+- Updated the dashboard cards and added up to 60 recent checks on monitor detail pages.
+- Upgrade from V2 by running `npm run migrate:up` in `server/` to apply migrations 12 through 15. Follow the [admin setup](README.md#admin-panel) to promote a verified account.
+
 ## 2.0.0
 
 Controlled local release for monitoring incidents and recovery.

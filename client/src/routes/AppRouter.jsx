@@ -1,6 +1,7 @@
 import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { alertsPath, dashboardPath, incidentsPath, legacyAnalyticsPath, monitorsPath, plannedModules, settingsPath } from '../config/navigation.js';
+import { adminPath, alertsPath, dashboardPath, incidentsPath, legacyAnalyticsPath, monitorsPath, plannedModules, settingsPath } from '../config/navigation.js';
+import AdminLayout from '../layouts/AdminLayout.jsx';
 import AuthLayout from '../layouts/AuthLayout.jsx';
 import DashboardLayout from '../layouts/DashboardLayout.jsx';
 import MainLayout from '../layouts/MainLayout.jsx';
@@ -9,6 +10,10 @@ import MonitoringWorkflow from '../pages/MonitoringWorkflow.jsx';
 import NotFound from '../pages/NotFound.jsx';
 import AuthGuard from './AuthGuard.jsx';
 
+const Admin = lazy(() => import('../pages/Admin.jsx'));
+const AdminSettings = lazy(() => import('../pages/AdminSettings.jsx'));
+const AdminMonitors = lazy(() => import('../pages/AdminMonitors.jsx'));
+const AdminUsers = lazy(() => import('../pages/AdminUsers.jsx'));
 const Login = lazy(() => import('../pages/Login.jsx'));
 const Signup = lazy(() => import('../pages/Signup.jsx'));
 const VerifyEmail = lazy(() => import('../pages/VerifyEmail.jsx'));
@@ -44,7 +49,16 @@ export default function AppRouter() {
         </Route>
       </Route>
       <Route element={<AuthGuard access="verified" />}>
+        <Route path={adminPath} element={<AdminLayout />}>
+          <Route element={<Admin />}>
+            <Route index element={null} />
+            <Route path="settings" element={<AdminSettings />} />
+            <Route path="monitors" element={<AdminMonitors />} />
+            <Route path="users" element={<AdminUsers />} />
+          </Route>
+        </Route>
         <Route path={dashboardPath} element={<DashboardLayout />}>
+          <Route path="admin" element={<Navigate to={adminPath} replace />} />
           <Route index element={<Dashboard />} />
           <Route path={monitorsPath} element={<Monitors />} />
           <Route path={alertsPath} element={<Alerts />} />

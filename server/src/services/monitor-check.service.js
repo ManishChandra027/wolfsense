@@ -1,3 +1,4 @@
+import { readSettings } from '../repositories/settings.repository.js';
 import { z } from 'zod';
 import { monitorCheckFailures, monitorHttpFailureCode, monitorPolicy } from '../config/monitor.js';
 import { withTransaction } from '../db/transaction.js';
@@ -56,7 +57,7 @@ function discarded(reason) {
   return { status: 'discarded', reason };
 }
 
-export async function recordMonitorCheck(snapshot, result, source, attemptId) {
+export async function recordMonitorCheck(snapshot, result, source, attemptId, signal) {
   const expected = snapshotSchema.safeParse(snapshot);
   const observation = checkResultSchema.safeParse(result);
   if (!expected.success || !observation.success || !sourceSchema.safeParse(source).success ||
@@ -68,6 +69,7 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId) {
 
   const { id, userId, targetRevision, targetUrl } = expected.data;
   let transition;
+  let emailEnabled;
   let resultAfterCommit;
   try {
     resultAfterCommit = await withTransaction(async (client) => {
@@ -76,9 +78,13 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId) {
       if (current.targetRevision !== targetRevision || current.targetUrl !== targetUrl) {
         return discarded('TARGET_CHANGED');
       }
-      if (!current.isActive) return discarded('MONITOR_PAUSED');
+      if (signal?.aborted || !current.isActive) return discarded('MONITOR_PAUSED');
       if (!monitorRetentionReady()) return discarded('RETENTION_UNAVAILABLE');
 
+      // Serialize the final eligibility decision with global changes through commit.
+      const settings = await readSettings(client);
+      if (!settings.monitoringEnabled || signal?.aborted) return discarded('MONITORING_DISABLED');
+      emailEnabled = settings.incidentEmailsEnabled;
       const check = await insertMonitorCheck(client, {
         id: attemptId, monitorId: id, targetRevision, source, result: observation.data,
       });
@@ -90,6 +96,6 @@ export async function recordMonitorCheck(snapshot, result, source, attemptId) {
     throw new ApiError(500, 'The monitor check could not be stored.', 'MONITOR_CHECK_PERSISTENCE_FAILED');
   }
   if (resultAfterCommit.status === 'stored') monitorUpdated(userId, id);
-  if (transition) notifyIncident(transition, resultAfterCommit.check);
+  if (transition && emailEnabled) notifyIncident(transition, resultAfterCommit.check);
   return resultAfterCommit;
 }

@@ -8,11 +8,12 @@ import { monitorHistoryFor } from '../validations/monitorHistory.validation.js';
 const monitorId = z.uuid();
 const monitor = z.object({
   id: monitorId, name: z.string(), targetUrl: z.string(), intervalSeconds: z.number().int().positive(),
-  isActive: z.boolean(), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
+  isActive: z.boolean(), pausedByAdmin: z.boolean().default(false), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
 });
 const detail = z.object({ monitor });
 const detailSnapshot = z.object({ monitor: monitor.extend({ targetRevision: z.int32().positive() }) });
 const page = z.object({
+  usage: z.object({ used: z.int().nonnegative(), limit: z.int().positive() }),
   monitors: z.array(monitor).max(20),
   pagination: z.object({
     limit: z.number().int().min(1).max(20), hasMore: z.boolean(), nextCursor: z.string().min(1).max(256).nullable(),

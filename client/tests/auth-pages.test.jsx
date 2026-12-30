@@ -42,6 +42,9 @@ beforeEach(() => {
   };
   api.defaults.adapter = async (config) => {
     const payload = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
+    if (config.url === '/auth/registration-status') {
+      return { config, status: 200, headers: {}, data: success({ registrationEnabled: !handlers.disabled }) };
+    }
     calls.push({ url: config.url, payload });
     if (!handlers[config.url]) throw new Error('Unexpected test API request');
     const result = await handlers[config.url](payload);
@@ -61,7 +64,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it('validates confirmation before sending signup and posts only the backend payload', async () => {
+it('validates confirmation and signs up directly into email verification', async () => {
+  handlers['/auth/login'] = () => success({ user: unverified });
   handlers['/auth/register'] = () => success({ user: unverified });
   open('/signup');
   await heading('Create an account');
@@ -76,8 +80,28 @@ it('validates confirmation before sending signup and posts only the backend payl
   await user.clear(passwordField('Confirm password'));
   await user.type(passwordField('Confirm password'), password);
   await user.click(screen.getByRole('button', { name: 'Create account' }));
+  await heading('Verify your email');
+  expect(calls).toEqual([
+    { url: '/auth/register', payload: { fullName: verified.fullName, email: verified.email, password } },
+    { url: '/auth/login', payload: { email: verified.email, password } },
+  ]);
+  expect(store.getState().auth).toEqual({ status: 'authenticated', user: unverified });
+  expect(JSON.stringify(store.getState())).not.toContain(password);
+});
+
+it('offers manual sign-in without repeating registration when automatic sign-in fails', async () => {
+  handlers['/auth/register'] = () => success({ user: unverified });
+  handlers['/auth/login'] = () => rejected(429, 'RATE_LIMITED', 'Try again later.');
+  open('/signup');
+  await heading('Create an account');
+  await user.type(screen.getByRole('textbox', { name: 'Full name' }), verified.fullName);
+  await user.type(screen.getByRole('textbox', { name: 'Email address' }), verified.email);
+  await user.type(passwordField(), password);
+  await user.type(passwordField('Confirm password'), password);
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
   await heading('Sign in');
-  expect(calls).toEqual([{ url: '/auth/register', payload: { fullName: verified.fullName, email: verified.email, password } }]);
+  expect(calls.map(({ url }) => url)).toEqual(['/auth/register', '/auth/login']);
+  expect(passwordField()).toHaveValue('');
   expect(screen.getByRole('textbox', { name: 'Email address' })).toHaveValue(verified.email);
   expect(store.getState().auth).toEqual({ status: 'unauthenticated', user: null });
   expect(localStorage.length).toBe(0);
@@ -277,4 +301,12 @@ it('leaves the verified page and session available after failed logout, then all
   await user.click(screen.getByRole('button', { name: 'Sign out' }));
   await heading('Sign in');
   expect(store.getState().auth.status).toBe('unauthenticated');
+});
+
+it('explains disabled registration and still offers sign-in', async () => {
+  handlers.disabled = true;
+  open('/signup');
+  expect(await heading('Registration is temporarily disabled')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Sign in to an existing account' })).toHaveAttribute('href', '/login');
+  expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
 });

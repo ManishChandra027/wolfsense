@@ -3,7 +3,6 @@ export const monitorPolicy = {
   defaultIntervalSeconds: 300,
   maxNameLength: 100,
   maxUrlLength: 2048,
-  accountQuota: 20,
   ports: { 'http:': '80', 'https:': '443' },
   dns: { deadlineMs: 3_000, maxConcurrent: 16 },
   healthCheck: {

@@ -65,6 +65,6 @@ export async function getMonitorStats(userId, monitorId, range) {
   if (!row) throw new ApiError(404, 'Monitor not found.', 'MONITOR_NOT_FOUND');
   const { id, name, isActive, targetRevision, latestOutcome, latestCheckAt, latestStatusCode, latestResponseTimeMs, latestFailureCode } = row;
   return { ...window, schedulerStatus: getSchedulerStatus(), monitor: {
-    id, name, isActive, targetRevision, latestOutcome, latestCheckAt, latestStatusCode, latestResponseTimeMs, latestFailureCode,
+    id, name, isActive, targetRevision, recentChecks: row.recentChecks, latestOutcome, latestCheckAt, latestStatusCode, latestResponseTimeMs, latestFailureCode,
   } };
 }

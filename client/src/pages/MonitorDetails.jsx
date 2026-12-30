@@ -52,6 +52,7 @@ function MonitorDetail({ userId, monitorId }) {
     stats.reload();
     history.refreshFirst();
   }
+  const { isSuspended, monitoringEnabled } = useSelector(selectAuthUser);
   const actions = useMonitorActions(userId, (deleted) => {
     manual.clearResult();
     if (deleted) navigate(monitorsPath, { replace: true });
@@ -83,7 +84,7 @@ function MonitorDetail({ userId, monitorId }) {
       {monitor && (
         <>
           <div className="flex flex-wrap gap-2">
-            {monitor.isActive && <Button icon={<Activity />} loading={manual.pending === 'run'} loadingText="Checking…"
+            {monitoringEnabled !== false && !isSuspended && monitor.isActive && <Button icon={<Activity />} loading={manual.pending === 'run'} loadingText="Checking…"
               disabled={!!manual.pending || !!actions.dialog || actions.busy || actions.uncertain || manual.secondsLeft > 0}
               onClick={manual.run}>{manual.secondsLeft > 0 ? 'Check again in ' + manual.secondsLeft + 's' : checkLabel}</Button>}
             <MonitorButtons monitor={monitor} actions={actions} disabled={!!manual.pending} hideDelete />
@@ -91,9 +92,10 @@ function MonitorDetail({ userId, monitorId }) {
               className="inline-flex min-h-10 items-center px-2 text-sm font-medium text-primary underline underline-offset-4">View Incidents</Link>
           </div>
           <p className="text-sm text-secondary-foreground">
-            {monitoringLabel(monitor, stats.warning || mismatch ? undefined : stats.data?.schedulerStatus)}
+            {monitoringEnabled === false ? 'Monitoring services temporarily disabled'
+              : monitoringLabel(monitor, stats.warning || mismatch ? undefined : stats.data?.schedulerStatus)}
           </p>
-          {observed && !mismatch && <LatestObservation monitor={observed} />}
+          {observed && !mismatch && <LatestObservation monitor={observed} summary={stats.data.summary} />}
           {manual.failure && <AuthError failure={manual.failure} />}
           {manual.uncertainAttempt && <Button variant="outline" className="w-fit"
             loading={manual.pending === 'read'} loadingText="Looking up result…"

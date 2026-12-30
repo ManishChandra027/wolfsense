@@ -25,7 +25,7 @@ export default function ThemeSwitcher({ compact = false }) {
             onChange={() => setPreference(value)}
             className="peer sr-only"
           />
-          <span className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-secondary-foreground hover:bg-control-hover active:bg-control-active peer-checked:bg-primary peer-checked:text-primary-foreground peer-checked:hover:bg-primary-hover peer-checked:active:bg-primary-active peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus">
+          <span className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-secondary-foreground hover:bg-control-hover active:bg-control-active peer-checked:bg-primary peer-checked:text-primary-foreground peer-checked:hover:bg-primary-hover peer-checked:active:bg-primary-active peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus">
             <Icon aria-hidden="true" size={15} />
             <span className={compact ? 'sr-only sm:not-sr-only' : undefined}>{label}</span>
           </span>

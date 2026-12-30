@@ -86,7 +86,9 @@ export async function findIncidentEmail(id) {
      FROM public.incidents i
      JOIN public.monitors m ON m.id = i.monitor_id
      JOIN public.users u ON u.id = m.user_id
-     WHERE i.id = $1 AND u.incident_email_alerts_enabled AND u.email_verified_at IS NOT NULL`,
+     WHERE i.id = $1 AND (SELECT monitoring_enabled AND incident_emails_enabled FROM public.app_settings)
+       AND i.status <> 'CANCELLED' AND NOT u.is_suspended
+       AND u.incident_email_alerts_enabled AND u.email_verified_at IS NOT NULL`,
     [id],
   );
   return rows[0];

@@ -98,7 +98,7 @@ function Preferences({ user }) {
       </div>
       {saved ? (
         <form onSubmit={save} className="grid gap-5">
-          <label className="flex cursor-pointer items-start justify-between gap-4 border-t border-border pt-5">
+          <label className="flex items-start justify-between gap-4 border-t border-border pt-5">
             <span className="grid gap-1">
               <span className="font-medium">Email alerts</span>
               <span id="coverage" className="text-sm text-secondary-foreground">

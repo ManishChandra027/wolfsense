@@ -1,3 +1,4 @@
+import { readSettings } from '../repositories/settings.repository.js';
 import { Router } from 'express';
 import {
   forgotPassword, login, logout, me, patchProfile, refresh, register, sendVerificationOtp, submitPasswordChange,
@@ -7,7 +8,7 @@ import {
   forgotPasswordLimits, loginLimits, logoutLimits, passwordChangeLimits, profileLimits, refreshLimits, resetOtpLimits, resetPasswordLimits,
   verificationAttemptLimits, verificationSendLimits,
 } from '../middleware/auth-rate-limit.middleware.js';
-import { requireAuth } from '../middleware/auth.middleware.js';
+import { requireAdmin, requireAuth } from '../middleware/auth.middleware.js';
 import { requireCsrfProtection } from '../middleware/csrf.middleware.js';
 import { requireVerifiedUser } from '../middleware/requireVerifiedUser.middleware.js';
 import {
@@ -42,7 +43,13 @@ router.post(
   login,
 );
 
+router.get('/auth/registration-status', async (_request, response) => {
+  const { registrationEnabled } = await readSettings();
+  response.json({ success: true, message: 'Registration availability retrieved.', data: { registrationEnabled } });
+});
+
 router.get('/auth/me', requireAuth, me);
+router.get('/auth/admin', requireAuth, requireVerifiedUser, requireAdmin, me);
 router.patch('/auth/profile', requireCsrfProtection, profileLimits.process, profileLimits.ip,
   requireAuth, profileLimits.account, requireVerifiedUser, validateProfile, patchProfile);
 router.post('/auth/change-password', requireCsrfProtection, passwordChangeLimits.process, passwordChangeLimits.ip,

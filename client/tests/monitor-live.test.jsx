@@ -99,3 +99,12 @@ it('uses REST session restoration for server disconnects and cancels retries on 
   await advance(3000);
   expect(restoreSession).toHaveBeenCalledOnce();
 });
+
+it('rechecks the account and refreshes all monitors for a suspension change', async () => {
+  render(<Dashboard id="owner" />);
+  await advance(0);
+  await act(async () => events.get('monitor:updated')({ monitorId: null }));
+  expect(restoreSession).toHaveBeenCalledOnce();
+  expect(details).toHaveBeenCalledTimes(2);
+  expect(overview).toHaveBeenCalledTimes(2);
+});

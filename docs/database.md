@@ -17,6 +17,10 @@ WolfSense uses one PostgreSQL database. Application queries use the `pg` pool an
 | `1796572606087_add-monitor-scheduling.js` | Adds persistent due times, the active schedule constraint, and due/expiration indexes. |
 | `1797638400000_create-incidents.js` | Adds incident history and enforces one open incident per monitor. |
 | `1797724800000_add-incident-email-preference.js` | Adds the default-off incident email preference to users. |
+| `1798156800000_add-user-role.js` | Adds required `users.role` with a check allowing only `USER` and `ADMIN`. Existing and new accounts default to `USER`. |
+| `1798243200000_add-user-suspension.js` | Adds `users.is_suspended BOOLEAN NOT NULL DEFAULT FALSE` for existing and new accounts. |
+| `1798329600000_admin-monitor-pause.js` | Adds `monitors.paused_by_admin BOOLEAN NOT NULL DEFAULT FALSE`. A check prevents activation while set. Rollback removes the restriction and preserves the paused state. |
+| `1798416000000_app-settings.js` | Seeds one row in `app_settings`. Registration, monitoring and incident emails default to enabled. Production grants the runtime role SELECT and UPDATE on the three switches only. Rollback drops the table and its saved values. |
 
 ## Tables and constraints
 
@@ -64,3 +68,15 @@ Authentication tables have no automatic cleanup job. A future policy must keep c
 ## Account alert preference
 
 Migration 1797724800000 adds `users.incident_email_alerts_enabled BOOLEAN NOT NULL DEFAULT FALSE`. Existing and new accounts start opted out. The value persists across sessions and restarts. Rolling back drops the column and loses saved choices. Reapplying opts everyone out again.
+
+## Administrator access
+
+Apply all 15 migrations before running the updated API. Register and verify the account normally. Confirm the intended email with the account owner. From the project root, with the database owner configured in `server/.env`, run `npm --prefix server run admin:promote -- "<email>"` using that verified address.
+
+The command trims and lowercases the email. Missing, unverified and suspended accounts fail. Repeating a promotion succeeds without changing the row. Rolling back the role migration removes all role assignments.
+
+Use the normal login page and open `/admin`. Reload an active tab to refresh role-based navigation. The API checks the current account role on every protected admin request, including requests with an older access cookie.
+
+Rolling back migration 13 removes suspension state and leaves paused monitors paused. Restore a compatible API version before rollback.
+
+For the live regression test, use a fresh empty loopback database named `wolfsense_admin_test` with the public ledger. From `server/`, set `NODE_ENV=test`, a test-only 64-hex-character `ACCESS_TOKEN_SECRET`, `DATABASE_URL` with explicit 127.0.0.1 and port, and `WOLFSENSE_ADMIN_TEST_PORT` matching that port. Run `node tests/admin.live.js` before applying any migrations.

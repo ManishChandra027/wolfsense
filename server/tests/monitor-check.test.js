@@ -34,10 +34,11 @@ const row = { ...up, id: attemptId, monitorId: snapshot.id, targetRevision: 3, s
 const databaseError = new Error('private database diagnostics and connection string');
 const isSnapshotQuery = (sql) => sql.includes('FROM public.monitors');
 
-function useDatabase({ current = snapshot, stored = row, rejectAt, failRollback = false } = {}) {
+function useDatabase({ current = snapshot, stored = row, incidentEmailsEnabled = true, rejectAt, failRollback = false } = {}) {
   query.mockImplementation(async (sql) => {
     if (rejectAt && sql.startsWith(rejectAt)) throw databaseError;
     if (failRollback && sql === 'ROLLBACK') throw new Error('private rollback error');
+    if (sql.includes('FROM public.app_settings')) return { rows: [{ monitoringEnabled: true, incidentEmailsEnabled }] };
     if (isSnapshotQuery(sql)) return { rows: current ? [current] : [] };
     if (sql.startsWith('INSERT INTO public.monitor_checks')) return { rows: stored ? [stored] : [] };
     return empty;
@@ -76,7 +77,7 @@ it('locks and inserts on one client and returns the stored row only after commit
   expect(query.mock.calls[1]).toEqual([
     expect.stringMatching(/WHERE id = \$1 AND user_id = \$2 FOR NO KEY UPDATE/), [snapshot.id, snapshot.userId],
   ]);
-  const [insert, params] = query.mock.calls[2];
+  const [insert, params] = query.mock.calls[3];
   expect(insert).toMatch(/VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8, \$9, \$10::timestamptz\)/);
   expect(insert).toContain('ON CONFLICT (id) DO NOTHING');
   expect(params).toEqual([attemptId, snapshot.id, 3, 'MANUAL', 'UP', 204, 17, 18, null, up.checkedAt]);
@@ -96,7 +97,7 @@ it.each([
   ...monitorCheckFailures.unknown.map((failureCode) => ({ ...noResponse, outcome: 'UNKNOWN', failureCode })),
 ])('accepts structured $outcome observations with $failureCode', async (result) => {
   expect(await recordMonitorCheck(snapshot, result, 'SCHEDULED', attemptId)).toMatchObject({ status: 'stored' });
-  expect(query.mock.calls[2][1].slice(3)).toEqual(['SCHEDULED', result.outcome, result.statusCode,
+  expect(query.mock.calls[3][1].slice(3)).toEqual(['SCHEDULED', result.outcome, result.statusCode,
     result.responseTimeMs, result.durationMs, result.failureCode, result.checkedAt]);
 });
 
@@ -196,6 +197,11 @@ it.each(['OPEN', 'RESOLVED'])('admits %s only after commit and client release', 
   await expect(save()).rejects.toMatchObject({ code: 'MONITOR_CHECK_PERSISTENCE_FAILED' });
   expect(monitorUpdated).not.toHaveBeenCalled();
   expect(notifyIncident).not.toHaveBeenCalled();
+  useDatabase({ incidentEmailsEnabled: false });
+  await expect(save()).resolves.toEqual({ status: 'stored', check: row });
+  expect(evaluateIncident).toHaveBeenCalled();
+  expect(notifyIncident).not.toHaveBeenCalled();
+  monitorUpdated.mockClear();
   useDatabase();
   await expect(save()).resolves.toEqual({ status: 'stored', check: row });
   expect(monitorUpdated).toHaveBeenCalledExactlyOnceWith(snapshot.userId, snapshot.id);

@@ -16,8 +16,14 @@ import {
   handleMonitorIdDecodingError, validateCheckAttemptId, validateCreateMonitor, validateDeleteMonitor, validateListMonitors, validateManualCheck,
   validateMonitorId, validateUpdateMonitor,
 } from '../validations/monitor.validation.js';
+import { assertMonitoringAllowed } from '../services/monitor.service.js';
 
 const router = Router();
+
+function requireMonitoring(request, _response, next) {
+  assertMonitoringAllowed(request.auth.user);
+  next();
+}
 
 const readAccess = [
   monitorReadLimits.process,
@@ -42,7 +48,7 @@ router.get('/monitors/:monitorId/checks', readAccess, validateMonitorId, validat
 router.get('/monitors/:monitorId/checks/:attemptId', readAccess, validateMonitorId, validateCheckAttemptId, getCheck);
 router.post('/monitors/:monitorId/checks',
   requireCsrfProtection, manualCheckLimits.process, manualCheckLimits.ip,
-  requireAuth, requireVerifiedUser, manualCheckLimits.account,
+  requireAuth, requireVerifiedUser, requireMonitoring, manualCheckLimits.account,
   validateMonitorId, validateManualCheck, checkNow);
 
 const mutationAccess = [
@@ -55,7 +61,7 @@ const mutationAccess = [
   validateMonitorId,
 ];
 
-router.patch('/monitors/:monitorId', mutationAccess, validateUpdateMonitor, update);
+router.patch('/monitors/:monitorId', mutationAccess, requireMonitoring, validateUpdateMonitor, update);
 router.delete('/monitors/:monitorId', mutationAccess, validateDeleteMonitor, remove);
 
 router.post(
@@ -65,6 +71,7 @@ router.post(
   monitorCreationLimits.ip,
   requireAuth,
   requireVerifiedUser,
+  requireMonitoring,
   monitorCreationLimits.account,
   validateCreateMonitor,
   create,

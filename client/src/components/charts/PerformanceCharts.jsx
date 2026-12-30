@@ -90,7 +90,7 @@ function PerformanceChart({ metric, series, interval }) {
       {hasSamples && (
         <div className="mt-3 border-t border-border">
           <button type="button" onClick={() => setShowTable(!showTable)}
-            className="min-h-11 cursor-pointer py-3 text-sm font-medium text-primary">
+            className="min-h-11 py-3 text-sm font-medium text-primary">
             <span aria-hidden="true" className="mr-1">{showTable ? '▼' : '▶'}</span>
             View {metric.title.toLowerCase()} {showTable ? 'chart' : 'data'}
           </button>

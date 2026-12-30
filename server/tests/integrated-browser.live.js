@@ -57,7 +57,7 @@ async function registerAndVerify(page, origin, email, name) {
   await page.getByLabel(/^Password/).fill(oldPassword);
   await page.getByLabel(/^Confirm password/).fill(oldPassword);
   await page.getByRole('button', { name: 'Create account' }).click();
-  await login(page, email, oldPassword);
+  await page.waitForURL('**/verify-email');
   await page.getByRole('button', { name: 'Send verification code' }).click();
   await page.getByText(/Code expires in/).waitFor();
   assert.ok(delivered.has(email));
@@ -76,7 +76,7 @@ async function login(page, email, password) {
 try {
   const { rows: [identity] } = await db.query(`SELECT current_database() AS name, inet_server_port() AS port,
     (SELECT count(*)::int FROM public.pgmigrations) AS migrations, NOT EXISTS (SELECT 1 FROM public.users) AS empty`);
-  assert.deepEqual(identity, { name: 'wolfsense_integrated_test', port: Number(url.port), migrations: 11, empty: true });
+  assert.deepEqual(identity, { name: 'wolfsense_integrated_test', port: Number(url.port), migrations: 15, empty: true });
   api = app.listen(0, '127.0.0.1');
   startMonitorLive(api);
   await once(api, 'listening');

@@ -21,18 +21,20 @@ function MonitorList({ userId }) {
   const cursor = cursors.at(-1);
   const isActive = filter === 'all' ? undefined : filter === 'active';
   const read = useCallback((signal) => listMonitors(userId, { limit: 10, cursor, isActive }, signal), [userId, cursor, isActive]);
-  const { data, failure, loading, reload } = useMonitorData(read);
+  const { data, failure, loading, reload } = useMonitorData(read, { liveUpdates: true });
 
   function refreshFirst() {
     setCursors([undefined]);
     reload();
   }
 
+  const { isSuspended } = useSelector(selectAuthUser);
   const actions = useMonitorActions(userId, refreshFirst, async (signal) => {
     await listMonitors(userId, { limit: 20 }, signal);
     if (!signal.aborted) setFilter('all');
   });
-  const pagination = data?.pagination;
+  const { pagination, usage } = data ?? {};
+  const full = usage && usage.used >= usage.limit;
 
   return (
     <section className="grid min-w-0 gap-4 sm:gap-5">
@@ -40,9 +42,13 @@ function MonitorList({ userId }) {
         <div>
           <h1 data-monitor-heading tabIndex={-1} className="text-2xl font-semibold tracking-tight sm:text-3xl">Monitors</h1>
           <p className="mt-1 text-secondary-foreground">Manage saved endpoints and their check intervals.</p>
+          {usage && <p className="mt-2 text-sm font-medium tabular-nums">
+            {usage.used} / {usage.limit} monitors
+            {full && <span className="text-secondary-foreground"> · Limit reached. Delete a monitor to free space.</span>}
+          </p>}
         </div>
         <Button size="lg" icon={<Plus />} onClick={() => actions.open('create')}
-          disabled={loading || Boolean(failure) || actions.busy || actions.uncertain}>Add monitor</Button>
+          disabled={isSuspended || full || loading || Boolean(failure) || actions.busy || actions.uncertain}>Add monitor</Button>
       </div>
       <MonitorDialogs actions={actions} />
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
@@ -60,7 +66,8 @@ function MonitorList({ userId }) {
       {data?.monitors.length === 0 && <Card compact>
         <p className="font-medium">{filter === 'all' ? 'No monitors on this page.' : `No ${filter} monitors on this page.`}</p>
         <p className="mt-1 text-sm text-secondary-foreground">
-          {cursor ? 'Go back to a previous page.' : filter === 'all' ? 'Add a monitor to track an endpoint.' : 'Choose All to see monitors in other states.'}
+          {cursor ? 'Go back to a previous page.' : filter !== 'all' ? 'Choose All to see monitors in other states.'
+            : isSuspended ? 'You can add monitors after reactivation.' : 'Add a monitor to track an endpoint.'}
         </p>
       </Card>}
       {data?.monitors.length > 0 && (

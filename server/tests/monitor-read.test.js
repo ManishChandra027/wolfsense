@@ -11,7 +11,7 @@ const { query, connect, resolver, logs } = vi.hoisted(() => ({
 vi.mock('node:dns/promises', () => ({ default: { Resolver: resolver } }));
 vi.mock('../src/config/env.js', () => ({
   env: {
-    NODE_ENV: 'test', LOG_LEVEL: 'info', ACCESS_TOKEN_SECRET: '01'.repeat(32),
+    NODE_ENV: 'test', MAX_MONITORS_PER_USER: 2, MAX_ACTIVE_MONITORS_GLOBAL: 20, LOG_LEVEL: 'info', ACCESS_TOKEN_SECRET: '01'.repeat(32),
     AUTH_TRUSTED_ORIGINS: ['https://app.example.test'],
   },
 }));
@@ -66,7 +66,7 @@ beforeEach(async () => {
   resolver.mockReset();
   connect.mockReset();
   query.mockReset().mockImplementation(async (sql) =>
-    sql.includes('JOIN public.users') ? { rows: [owner] } : { rows: [] });
+    sql.includes('JOIN public.users') ? { rows: [owner] } : { rows: sql.includes('count(*)') ? [{ count: 0 }] : [] });
 });
 
 it('returns an empty owner-scoped page with the default limit and an authenticated, read-only query', async () => {
@@ -74,10 +74,10 @@ it('returns an empty owner-scoped page with the default limit and an authenticat
   expect(response.headers['cache-control']).toBe('no-store');
   expect(response.body).toEqual({
     success: true, message: 'Monitors retrieved successfully.',
-    data: { monitors: [], pagination: { limit: 10, hasMore: false, nextCursor: null } },
+    data: { usage: { used: 0, limit: 2 }, monitors: [], pagination: { limit: 10, hasMore: false, nextCursor: null } },
   });
-  expect(query).toHaveBeenCalledTimes(2);
-  const [sql, values] = query.mock.lastCall;
+  expect(query).toHaveBeenCalledTimes(3);
+  const [sql, values] = query.mock.calls.at(-2);
   expect(sql).toMatch(/WHERE user_id = \$1\s+ORDER BY created_at DESC, id DESC LIMIT \$2/);
   expect(sql).not.toMatch(/count\(|offset |FOR UPDATE|SELECT \*/i);
   expect(values).toEqual([owner.id, 11]);
@@ -87,7 +87,9 @@ it('returns an empty owner-scoped page with the default limit and an authenticat
 
 it('builds the cursor from the last returned row with exact microseconds and applies the next boundary as SQL parameters', async () => {
   query.mockResolvedValueOnce({ rows: [owner] }).mockResolvedValueOnce({ rows: [firstRow, secondRow, thirdRow] })
-    .mockResolvedValueOnce({ rows: [owner] }).mockResolvedValueOnce({ rows: [thirdRow] });
+    .mockResolvedValueOnce({ rows: [{ count: 3 }] })
+    .mockResolvedValueOnce({ rows: [owner] }).mockResolvedValueOnce({ rows: [thirdRow] })
+    .mockResolvedValueOnce({ rows: [{ count: 3 }] });
   const page = await get(`${path}?limit=2`).expect(200);
   const { monitors, pagination } = page.body.data;
   expect(monitors).toEqual([publicMonitor, { ...publicMonitor, id: secondRow.id }]);
@@ -96,14 +98,14 @@ it('builds the cursor from the last returned row with exact microseconds and app
   expect(query.mock.calls[1][1]).toEqual([owner.id, 3]);
   const next = await get(`${path}?limit=2&cursor=${pagination.nextCursor}`).expect(200);
   expect(next.body.data).toEqual({
-    monitors: [{ ...publicMonitor, id: thirdRow.id }], pagination: { limit: 2, hasMore: false, nextCursor: null },
+    usage: { used: 3, limit: 2 }, monitors: [{ ...publicMonitor, id: thirdRow.id }], pagination: { limit: 2, hasMore: false, nextCursor: null },
   });
-  expect(query.mock.lastCall).toEqual([
+  expect(query.mock.calls.at(-2)).toEqual([
     expect.stringContaining('WHERE user_id = $1 AND (created_at, id) < ($2::timestamptz, $3::uuid)'),
     [owner.id, secondRow.cursorCreatedAt, secondRow.id, 3],
   ]);
-  expect(query.mock.lastCall[0]).not.toContain(secondRow.cursorCreatedAt);
-  expect(query.mock.lastCall[0]).not.toContain(secondRow.id);
+  expect(query.mock.calls.at(-2)[0]).not.toContain(secondRow.cursorCreatedAt);
+  expect(query.mock.calls.at(-2)[0]).not.toContain(secondRow.id);
   expect(logs.join('')).not.toContain(pagination.nextCursor);
   expect(resolver).not.toHaveBeenCalled();
 });
@@ -115,9 +117,9 @@ it.each([true, false])('filters isActive=%s and binds the same context to the cu
   expect(page.body.data.monitors).toEqual([{ ...publicMonitor, isActive }]);
   const cursor = page.body.data.pagination.nextCursor;
   expect(cursor).toBe(encode({ ...cursorPayload, createdAt: firstRow.cursorCreatedAt, id: firstRow.id, isActive }));
-  expect(query.mock.lastCall).toEqual([expect.stringContaining('is_active = $2'), [owner.id, isActive, 2]]);
+  expect(query.mock.calls.at(-2)).toEqual([expect.stringContaining('is_active = $2'), [owner.id, isActive, 2]]);
   await get(`${path}?limit=20&isActive=${isActive}&cursor=${cursor}`).expect(200);
-  expect(query.mock.lastCall).toEqual([
+  expect(query.mock.calls.at(-2)).toEqual([
     expect.stringContaining('is_active = $2 AND (created_at, id) < ($3::timestamptz, $4::uuid)'),
     [owner.id, isActive, firstRow.cursorCreatedAt, firstRow.id, 21],
   ]);
@@ -159,7 +161,7 @@ it('requires the same filter context and accepts no owner identifier from a curs
   const cursor = encode({ ...cursorPayload, isActive: false });
   readError(await get(`${path}?isActive=true&cursor=${cursor}`).expect(400), 'INVALID_MONITOR_CURSOR');
   await get(`${path}?isActive=false&cursor=${cursor}`).expect(200);
-  expect(query.mock.lastCall[1]).toEqual([owner.id, false, secondRow.cursorCreatedAt, secondRow.id, 11]);
+  expect(query.mock.calls.at(-2)[1]).toEqual([owner.id, false, secondRow.cursorCreatedAt, secondRow.id, 11]);
 });
 
 it('retrieves an owned monitor by a single scoped lookup and logs the declared route only', async () => {

@@ -82,7 +82,7 @@ try {
       (SELECT count(*)::int FROM public.users) AS users,
       (SELECT count(*)::int FROM public.monitors) AS monitors
   `);
-  assert.deepEqual(identity, { name: 'wolfsense_monitor_read_test', port: Number(target.port), migrations: 11, users: 0, monitors: 0 });
+  assert.deepEqual(identity, { name: 'wolfsense_monitor_read_test', port: Number(target.port), migrations: 15, users: 0, monitors: 0 });
 
   stage = 'authenticated fixtures';
   const owner = await account('read-owner');
@@ -107,11 +107,11 @@ try {
   assert.deepEqual((await list(other)).monitors.map(({ id }) => id), [otherNewer, otherOlder]);
   assert.deepEqual((await list(owner, { isActive: 'true' })).monitors.map(({ id }) => id), [second, tiedLow, older]);
   assert.deepEqual((await list(owner, { isActive: 'false' })).monitors.map(({ id }) => id), [newest, tiedHigh, oldest]);
-  assert.deepEqual(await list(empty), { monitors: [], pagination: { limit: 10, hasMore: false, nextCursor: null } });
+  assert.deepEqual(await list(empty), { usage: { used: 0, limit: env.MAX_MONITORS_PER_USER }, monitors: [], pagination: { limit: 10, hasMore: false, nextCursor: null } });
   const detail = await get(owner, `/${second}`).expect(200);
   assert.equal(detail.headers['cache-control'], 'no-store');
   assert.deepEqual(detail.body.data.monitor, {
-    id: second, name: 'Shared configuration', targetUrl: storedUrl, intervalSeconds: 300, isActive: true, targetRevision: 1,
+    id: second, name: 'Shared configuration', targetUrl: storedUrl, intervalSeconds: 300, isActive: true, pausedByAdmin: false, targetRevision: 1,
     createdAt: '2026-12-01T00:00:00.123Z', updatedAt: '2026-12-01T00:00:00.123Z',
   });
   for (const id of [otherOlder, '00000000-0000-4000-8000-000000000099']) {
